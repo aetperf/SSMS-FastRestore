@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FastRestore.Core.Backups;
+using FastRestore.Core.Engine;
+using FastRestore.Core.FastTransfer;
+using FastRestore.Core.Sql;
+using Xunit;
+
+namespace FastRestore.Core.Tests;
+
+public class SqlAndCommandTests
+{
+    [Theory]
+    [InlineData("Orders", "[Orders]")]
+    [InlineData("a]b", "[a]]b]")]
+    [InlineData("O'Brien", "[O'Brien]")]
+    public void Quote(string name, string expected) => Assert.Equal(expected, SqlIdentifier.Quote(name));
+
+    [Fact]
+    public void Literal_doubles_quotes() => Assert.Equal("N'O''Brien'", SqlIdentifier.Literal("O'Brien"));
+
+    [Fact]
+    public void Suffix_tokens_use_the_restore_point_date()
+    {
+        var point = new DateTime(2026, 11, 20, 13, 5, 0);
+        Assert.Equal("Orders_restore_20261120", RestoreNaming.TargetName("Orders", RestoreNaming.DefaultSuffix, point, out var problem));
+        Assert.Null(problem);
+        Assert.Equal("_r_20261120_1305", RestoreNaming.ExpandSuffix("_r_{yyyyMMdd_HHmm}", point));
+        Assert.Equal("_r_1305", RestoreNaming.ExpandSuffix("_r_{HHmm}", point));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("_restore_{yyyy}")]
+    [InlineData("_restore; DROP TABLE x")]
+    [InlineData("_rest ore")]
+    [InlineData("_]")]
+    public void Bad_suffixes(string suffix) => Assert.NotNull(RestoreNaming.CheckSuffix(suffix));
+
+    [Fact]
+    public void Name_too_long()
+    {
+        Assert.Null(RestoreNaming.TargetName(new string('t', 120), RestoreNaming.DefaultSuffix, DateTime.Now, out var problem));
+        Assert.NotNull(problem);
+    }
+
+    [Theory]
+    [InlineData("int", "int")]
+    [InlineData("decimal(10,2)", "decimal(10,2)")]
+    [InlineData("NVARCHAR(MAX)", "nvarchar(max)")]
+    [InlineData("datetime2(7)", "datetime2(7)")]
+    [InlineData("varbinary(8000)", "varbinary(8000)")]
+    [InlineData("timestamp", "binary(8)")]
+    [InlineData("rowversion", "binary(8)")]
+    [InlineData("xml(CONTENT dbo.Schemas)", "xml")]
+    [InlineData("vector(3)", "vector(3)")]
+    public void Supported_types(string source, string target) => Assert.Equal(target, SqlTypes.TargetType(source));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("json")]
+    [InlineData("int); DROP TABLE x; --")]
+    [InlineData("dbo.MyType")]
+    [InlineData("varchar(99999)")]
+    public void Refused_types(string? source) => Assert.Null(SqlTypes.TargetType(source));
+
+    [Fact]
+    public void Create_heap()
+    {
+        var columns = new[] { new BackupColumn("Id", "int", false), new BackupColumn("Na]me", "nvarchar(50)", true) };
+        string sql = TableDdl.CreateHeap("dbo", "Orders_restore_20261120", columns, "Sales full 2026-11-20 01:00");
+
+        Assert.Contains("CREATE TABLE [dbo].[Orders_restore_20261120] (", sql);
+        Assert.Contains("[Id] int NOT NULL,", sql);
+        Assert.Contains("[Na]]me] nvarchar(50) NULL", sql);
+        Assert.Contains("IF OBJECT_ID(N'[dbo].[Orders_restore_20261120]') IS NOT NULL", sql);
+        Assert.Contains("@name = N'FastRestore.Source'", sql);
+    }
+
+    [Fact]
+    public void Create_heap_refuses_unsupported_types()
+    {
+        var columns = new[] { new BackupColumn("Doc", "json", true) };
+        Assert.Throws<NotSupportedException>(() => TableDdl.CreateHeap("dbo", "t", columns, "x"));
+    }
+
+    [Theory]
+    [InlineData("plain", "plain")]
+    [InlineData("with space", "\"with space\"")]
+    [InlineData(@"D:\Backups dir\", "\"D:\\Backups dir\\\\\"")]
+    [InlineData(@"D:\NoSpace\", @"D:\NoSpace\")]
+    [InlineData("a\"b", "\"a\\\"b\"")]
+    [InlineData("", "\"\"")]
+    public void Windows_quoting(string argument, string expected) => Assert.Equal(expected, CommandLine.Quote(argument));
+
+    private static RestorePoint Point(params string[] files)
+    {
+        var sets = new List<BackupSetRecord>();
+        var families = new List<MediaFamilyRecord>();
+        var set = new BackupSetRecord { DatabaseName = "Sales", BackupSetUuid = Guid.NewGuid(), Type = 'D', FinishDate = new DateTime(2026, 11, 20, 1, 0, 0), Position = 1, MediaSetId = 1 };
+        sets.Add(set);
+        for (int i = 0; i < files.Length; i++) families.Add(new MediaFamilyRecord { MediaSetId = 1, FamilySequenceNumber = i + 1, DeviceType = 2, PhysicalDeviceName = files[i] });
+        return RestorePointPlanner.Plan(sets, families, _ => new BackupFileState(true, set.FinishDate), "Sales", null).Single();
+    }
+
+    [Fact]
+    public void FastTransfer_arguments()
+    {
+        var request = new FastTransferRequest
+        {
+            Point = Point(@"D:\Backups\Sales\s1.bak", @"D:\Backups\Sales\s2.bak"),
+            SourceSchema = "dbo",
+            SourceTable = "Orders",
+            TargetServer = @"localhost\SS2025",
+            TargetDatabase = "Sales",
+            TargetSchema = "dbo",
+            TargetTable = "Orders_restore_20261120",
+            LicensePath = @"C:\FT\FastTransfer.lic",
+            ExpectedRows = 15_000_000,
+        };
+
+        var args = FastTransferCommand.Arguments(request).ToList();
+        string Value(string option) => args[args.IndexOf(option) + 1];
+
+        Assert.Equal("backup_mssql", Value("--sourceconnectiontype"));
+        Assert.Equal(@"D:\Backups\Sales", Value("--sourceserver"));
+        Assert.Equal("s1.bak;s2.bak", Value("--sourcedatabase"));
+        Assert.Equal("adbc_mssql", Value("--targetconnectiontype"));
+        Assert.Contains("--targettrusted", args);
+        Assert.Equal("Truncate", Value("--loadmode"));
+        Assert.Equal("Name", Value("--mapmethod"));
+        Assert.Equal("Physical", Value("--method"));
+        Assert.Equal("-2", Value("--degree"));
+        Assert.Equal(@"C:\FT\FastTransfer.lic", Value("--license"));
+        Assert.Equal("FastRestore_Sales_dbo.Orders_20261120T010000", Value("--runid"));
+
+        request.ExpectedRows = 10;
+        args = FastTransferCommand.Arguments(request).ToList();
+        Assert.Equal("None", Value("--method"));
+        Assert.DoesNotContain("--degree", args);
+    }
+
+    [Fact]
+    public void FastTransfer_refuses_a_file_name_with_a_semicolon()
+    {
+        var request = new FastTransferRequest { Point = Point(@"D:\b\a;b.bak"), SourceSchema = "dbo", SourceTable = "t", TargetTable = "t2" };
+        Assert.Throws<ArgumentException>(() => FastTransferCommand.Arguments(request));
+    }
+
+    [Fact]
+    public void Installation_checks()
+    {
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"C:\FT\FastTransfer.exe",
+            @"C:\FT\runtimes\win-x64\native\arpemsbackup_adbc_driver.dll",
+        };
+        Version? version = new Version(1, 1, 0, 0);
+        FastTransferInstallation Inspect(string? lic = null) => FastTransferInstallation.Inspect(@"C:\FT\FastTransfer.exe", lic, files.Contains, _ => version);
+
+        Assert.Contains("licence", Inspect().Problem);
+
+        files.Add(@"C:\FT\FastTransfer.lic");
+        FastTransferInstallation ok = Inspect();
+        Assert.True(ok.IsUsable, ok.Problem);
+        Assert.Equal(@"C:\FT\runtimes\win-x64\native\arpemsbackup_adbc_driver.dll", ok.DriverPath);
+        Assert.Equal(@"C:\FT\FastTransfer.lic", ok.LicensePath);
+
+        version = new Version(1, 0, 0, 0);
+        Assert.Contains("1.1.0", Inspect().Problem);
+
+        Assert.False(FastTransferInstallation.Inspect(null, null, files.Contains, _ => version).IsUsable);
+        Assert.False(FastTransferInstallation.Inspect("FastTransfer.exe", null, files.Contains, _ => version).IsUsable);
+    }
+
+    [Fact]
+    public void Trust()
+    {
+        Assert.NotNull(FastTransferTrust.Check(false, null, allowUnsigned: false, expectedPublisher: null));
+        Assert.Null(FastTransferTrust.Check(false, null, allowUnsigned: true, expectedPublisher: "ARPE"));
+        Assert.Null(FastTransferTrust.Check(true, "CN=ARPE SAS, O=ARPE", allowUnsigned: false, expectedPublisher: "arpe"));
+        Assert.NotNull(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: false, expectedPublisher: "ARPE"));
+        Assert.Null(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: false, expectedPublisher: null));
+    }
+
+    [Theory]
+    [InlineData(@"localhost\SS2025", @"localhost\SS2025")]
+    [InlineData(@".\SS2025", @"localhost\SS2025")]
+    [InlineData(@"(local)", "localhost")]
+    [InlineData("tcp:srv01,1433", "srv01,1433")]
+    [InlineData("srv01.corp.local", "srv01.corp.local")]
+    public void Server_names_for_FastTransfer(string ssms, string expected) => Assert.Equal(expected, ServerNames.ForFastTransfer(ssms));
+
+    [Fact]
+    public void Engine_json_round_trip()
+    {
+        var result = new SchemaResult
+        {
+            Ok = true,
+            Columns = new[] { new SchemaColumn { Name = "Id", Type = "int", Nullable = false } },
+            BackupFinishDate = "2026-11-20T01:00:00",
+        };
+        SchemaResult back = SchemaResult.FromJson(result.ToJson());
+        Assert.True(back.Ok);
+        Assert.Equal("int", back.Columns!.Single().Type);
+        Assert.Equal("2026-11-20T01:00:00", back.BackupFinishDate);
+        Assert.Contains("\"v\":1", result.ToJson());
+    }
+}

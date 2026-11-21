@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FastRestore.Core/FastRestore.Core.csproj" />
+    <Project Path="src/FastRestore.Engine/FastRestore.Engine.csproj" />
+    <Project Path="src/FastRestore.UI/FastRestore.UI.csproj" />
+    <Project Path="src/FastRestore.Vsix/FastRestore.Vsix.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FastRestore.Core.Tests/FastRestore.Core.Tests.csproj" />
+  </Folder>
+</Solution>

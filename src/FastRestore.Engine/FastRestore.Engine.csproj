@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Out-of-process helper: loads the ArpeMSBackup ADBC driver (x64, native, shipped with FastTransfer) outside SSMS.
+       .NET Framework 4.7.2, present wherever SSMS runs: nothing to install. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <RootNamespace>FastRestore.Engine</RootNamespace>
+    <AssemblyName>FastRestore.Engine</AssemblyName>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Apache.Arrow.Adbc" Version="1.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FastRestore.Core\FastRestore.Core.csproj" />
+  </ItemGroup>
+
+</Project>

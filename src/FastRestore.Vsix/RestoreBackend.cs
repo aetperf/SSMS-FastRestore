@@ -1,0 +1,254 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using FastRestore.Core;
+using FastRestore.Core.Backups;
+using FastRestore.Core.Engine;
+using FastRestore.Core.FastTransfer;
+using FastRestore.Core.Sql;
+using FastRestore.UI;
+using Microsoft.VisualStudio.Shell;
+
+namespace FastRestore.Vsix;
+
+/// <summary>The wizard's access to SSMS, msdb, the backup files, FastRestore.Engine and FastTransfer.</summary>
+internal sealed class RestoreBackend : IRestoreBackend
+{
+    private readonly ObjectExplorerNode _node;
+    private readonly NodeConnection? _connection;
+    private readonly Package _package;
+    private readonly OutputLog _log;
+    private readonly string _engine;
+
+    public RestoreBackend(ObjectExplorerNode node, NodeConnection? connection, OptionsPage options, Package package, OutputLog log)
+    {
+        _node = node;
+        _connection = connection;
+        _package = package;
+        _log = log;
+        _engine = Path.Combine(Path.GetDirectoryName(typeof(RestoreBackend).Assembly.Location)!, "Engine", "FastRestore.Engine.exe");
+        TargetServer = ServerNames.ForFastTransfer(connection?.ServerName ?? node.Server ?? string.Empty);
+        TargetDatabase = node.Database ?? string.Empty;
+        LogDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FastRestore", "logs");
+
+        FastTransfer = FastTransferInstallation.Inspect(options.ResolveFastTransferPath(), NullIfEmpty(options.LicensePath), File.Exists, FileVersion);
+        SetupProblem = FindSetupProblem(options);
+    }
+
+    public string? SetupProblem { get; }
+
+    public FastTransferInstallation? FastTransfer { get; }
+
+    public string TargetServer { get; }
+
+    public string TargetDatabase { get; }
+
+    public string LogDirectory { get; }
+
+    private NodeConnection Connection => _connection ?? throw new InvalidOperationException("No connection.");
+
+    private string? FindSetupProblem(OptionsPage options)
+    {
+        if (_node.Kind != NodeKind.Table)
+            return "Restoring tables from a database needs the list of the tables in the backup, which the ArpeMSBackup driver does not provide yet " +
+                   "(aetperf/ArpeMSBackup#68). For now, right-click the table to restore (it must still exist in the database).";
+
+        if (_connection is null) return "The connection of this Object Explorer node cannot be read.";
+
+        if (!_connection.IntegratedSecurity)
+            return $"This server is connected with {_connection.Describe()}. FastRestore runs FastTransfer with Windows authentication only for now: " +
+                   "a SQL login password cannot be passed to FastTransfer safely yet (aetperf/FastTransfert#132). Connect with Windows authentication.";
+
+        if (FastTransfer is null || !FastTransfer.IsUsable) return FastTransfer?.Problem ?? "FastTransfer not found.";
+
+        bool signed = Authenticode.IsValid(FastTransfer.Executable);
+        string? trust = FastTransferTrust.Check(signed, signed ? Authenticode.Subject(FastTransfer.Executable) : null, options.AllowUnsignedFastTransfer, NullIfEmpty(options.ExpectedPublisher));
+        if (trust is not null) return trust;
+        if (!signed) _log.Write($"Warning: {FastTransfer.Executable} is not signed; allowed by the FastRestore options.");
+
+        if (!File.Exists(_engine)) return $"FastRestore.Engine.exe not found ({_engine}): reinstall FastRestore.";
+        return null;
+    }
+
+    public async Task<string?> GetRemoteWarningAsync(CancellationToken cancellationToken)
+    {
+        if (_connection is null) return null;
+        object? host = await _connection.ExecuteScalarAsync("SELECT CAST(SERVERPROPERTY('ComputerNamePhysicalNetBIOS') AS nvarchar(128))", null, cancellationToken).ConfigureAwait(false);
+        string? sqlHost = host as string;
+        if (MachineNames.IsSameMachine(sqlHost, Environment.MachineName)) return null;
+        return $"FastRestore reads the backup files from this machine ({Environment.MachineName}), at the paths recorded by the server {sqlHost ?? _node.Server}. " +
+               "Backups on the server's local disks will not be found and their days will not show as restorable. For normal use, run SSMS on the SQL Server machine.";
+    }
+
+    public async Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken)
+    {
+        var parameters = new Dictionary<string, object?> { ["@database"] = _node.Database };
+        List<BackupSetRecord> sets = await Connection.QueryAsync(BackupHistoryQuery.Sets, parameters, BackupHistoryReader.ReadSet, "msdb", cancellationToken).ConfigureAwait(false);
+        List<MediaFamilyRecord> families = await Connection.QueryAsync(BackupHistoryQuery.Families, parameters, BackupHistoryReader.ReadFamily, "msdb", cancellationToken).ConfigureAwait(false);
+        var current = (await Connection.QueryAsync(BackupHistoryQuery.CurrentDatabase, parameters, BackupHistoryReader.ReadCurrentDatabase, "master", cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault();
+
+        // File checks can be slow on a share: off the UI thread.
+        IReadOnlyList<RestorePoint> points = await Task.Run(() =>
+            RestorePointPlanner.Plan(sets, families, FileStateOf, _node.Database!, current.Guid, current.Tde), cancellationToken).ConfigureAwait(false);
+        _log.Write($"{_node.Database}: {sets.Count} backup set(s) in msdb, {points.Count(p => p.IsRestorable)} restorable point(s).");
+        return points;
+    }
+
+    private static BackupFileState FileStateOf(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            return file.Exists ? new BackupFileState(true, file.LastWriteTime, file.Length) : BackupFileState.Missing;
+        }
+        catch (Exception)
+        {
+            return BackupFileState.Missing;
+        }
+    }
+
+    public async Task<bool> ObjectExistsAsync(string schema, string name, CancellationToken cancellationToken)
+    {
+        var parameters = new Dictionary<string, object?> { ["@schema"] = schema, ["@name"] = name };
+        object? count = await Connection.ExecuteScalarAsync(TableDdl.ObjectExists, TargetDatabase, cancellationToken, parameters).ConfigureAwait(false);
+        return Convert.ToInt32(count) > 0;
+    }
+
+    public async Task<long?> LiveRowCountAsync(string schema, string table, CancellationToken cancellationToken)
+    {
+        const string sql = "SELECT SUM(p.rows) FROM sys.partitions AS p WHERE p.object_id = OBJECT_ID(@name) AND p.index_id IN (0, 1);";
+        var parameters = new Dictionary<string, object?> { ["@name"] = SqlIdentifier.Quote(schema, table) };
+        object? rows = await Connection.ExecuteScalarAsync(sql, TargetDatabase, cancellationToken, parameters).ConfigureAwait(false);
+        return rows is null ? null : Convert.ToInt64(rows);
+    }
+
+    public async Task<SchemaResult> ReadBackupSchemaAsync(RestorePoint point, string schema, string table, CancellationToken cancellationToken)
+    {
+        var arguments = new List<string>
+        {
+            "schema",
+            "--driver", FastTransfer!.DriverPath!,
+            "--license", FastTransfer.LicensePath!,
+            "--dir", point.Directory!,
+            "--files", string.Join(";", point.Files.Select(Path.GetFileName)),
+            "--schema", schema,
+            "--table", table,
+        };
+        _log.Write($"Reading {schema}.{table} from {string.Join(", ", point.Files)}.");
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        int code = await RunProcessAsync(_engine, arguments, line => stdout.AppendLine(line), line => stderr.AppendLine(line), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            SchemaResult result = SchemaResult.FromJson(stdout.ToString().Trim());
+            if (!result.Ok) _log.Write($"Engine ({code}): {result.Error}");
+            return result;
+        }
+        catch (Exception)
+        {
+            string error = $"FastRestore.Engine failed (exit code {code}). {stderr.ToString().Trim()}";
+            _log.Write(error);
+            return new SchemaResult { Ok = false, Error = error };
+        }
+    }
+
+    public Task ExecuteSqlAsync(string sql, CancellationToken cancellationToken) => Connection.ExecuteAsync(sql, TargetDatabase, cancellationToken);
+
+    public async Task<int> RunFastTransferAsync(IReadOnlyList<string> arguments, string logFile, Action<string> output, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
+        using var writer = new StreamWriter(logFile, append: false, new UTF8Encoding(false)) { AutoFlush = true };
+        writer.WriteLine("# " + CommandLine.ToPowerShell(FastTransfer!.Executable, arguments).Replace("\n", "\n# "));
+        object gate = new();
+        void Line(string line)
+        {
+            lock (gate) writer.WriteLine(line);
+            output(line);
+        }
+
+        _log.Write($"FastTransfer: {FastTransfer.Executable} (log {logFile}).");
+        int code = await RunProcessAsync(FastTransfer.Executable, arguments, Line, Line, cancellationToken).ConfigureAwait(false);
+        _log.Write($"FastTransfer exit code {code}.");
+        return code;
+    }
+
+    /// <summary>Runs a process from FastRestore's own directory, never the user's current directory.</summary>
+    private async Task<int> RunProcessAsync(string executable, IReadOnlyList<string> arguments, Action<string> stdout, Action<string> stderr, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(LogDirectory);
+        var start = new ProcessStartInfo(executable, CommandLine.Join(arguments))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = LogDirectory,
+        };
+
+        using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
+        var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outputDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errorDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.OutputDataReceived += (_, e) => { if (e.Data is null) outputDone.TrySetResult(true); else stdout(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is null) errorDone.TrySetResult(true); else stderr(e.Data); };
+        process.Exited += (_, _) => exited.TrySetResult(0);
+
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        using (cancellationToken.Register(() => Kill(process)))
+        {
+            await exited.Task.ConfigureAwait(false);
+            await Task.WhenAll(outputDone.Task, errorDone.Task).ConfigureAwait(false);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return process.ExitCode;
+    }
+
+    private static void Kill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited) process.Kill();
+        }
+        catch (Exception)
+        {
+            // Already gone.
+        }
+    }
+
+    public void OpenOptions()
+    {
+        ThreadHelper.JoinableTaskFactory.Run(async () =>
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            _package.ShowOptionPage(typeof(OptionsPage));
+        });
+    }
+
+    private static Version? FileVersion(string path)
+    {
+        try
+        {
+            FileVersionInfo info = FileVersionInfo.GetVersionInfo(path);
+            return new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value!.Trim().Trim('"');
+}

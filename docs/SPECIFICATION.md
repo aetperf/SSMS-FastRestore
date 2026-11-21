@@ -1,0 +1,457 @@
+# SSMS FastRestore : spécification fonctionnelle et technique
+
+| | |
+|---|---|
+| Statut | **v0.2** : décisions du 2026-11-21 intégrées ([§ 15](#15-décisions)) |
+| Date | 2026-11-21 |
+| Dépôt | `aetperf/SSMS-FastRestore` (org qui porte les informations de signature d'ARPE), licence **Apache-2.0** |
+| SSMS ciblés | **22**, puis **21** (SSMS 20, 32 bits, abandonné) |
+| Composants commerciaux requis (non inclus) | FastTransfer ≥ 1.1.0, qui embarque les drivers ADBC ArpeMSBackup et ArpeMSSQL ; licence FastTransfer contenant le bloc ARPE ADBC DRIVER |
+
+---
+
+## 1. Objectif
+
+Restaurer **une ou plusieurs tables** d'une base SQL Server à partir de ses sauvegardes (full + différentielle),
+**sans restaurer la base entière**, directement depuis l'Object Explorer de SSMS.
+
+La lecture des `.bak` se fait **sans instance SQL Server intermédiaire** grâce à FastTransfer 1.1
+(`--sourceconnectiontype backup_mssql`, driver ArpeMSBackup) ; les lignes sont chargées dans une nouvelle table
+`<table>_restore_<yyyyMMdd>` de la base cible (même base, autre base ou autre instance).
+
+### 1.1 Cas d'usage
+
+| # | Point d'entrée | Scénario |
+|---|---|---|
+| UC1 | Clic droit sur une **table** → *FastRestore › Restaurer la table…* | Des lignes ont été modifiées / supprimées par erreur : on récupère l'état de la table au jour J-n dans `dbo.Orders_restore_20261120`, pour comparer ou réinjecter. |
+| UC2 | Clic droit sur une **base** → *FastRestore › Restaurer des tables…* | Une ou plusieurs tables ont été **droppées**, ou on veut plusieurs tables d'un coup : choix du jour, puis des tables parmi celles trouvées **dans le backup**, avec leurs statistiques ; structure recréée depuis le backup. |
+| UC3 | Les deux | **Générer le script** (DDL + commandes FastTransfer) au lieu d'exécuter. |
+
+### 1.2 Contexte d'utilisation retenu
+
+Le DBA utilise **SSMS sur le serveur SQL lui-même**. FastTransfer s'exécute sur la machine où tourne SSMS et
+lit les fichiers aux chemins enregistrés dans `msdb`. Aucune correspondance de chemins n'est gérée.
+
+Quand l'instance du nœud Object Explorer n'est **pas** la machine locale
+(`SERVERPROPERTY('ComputerNamePhysicalNetBIOS')` ≠ `Environment.MachineName`), l'assistant affiche un
+**avertissement permanent** en tête :
+
+> ⚠ FastRestore lit les fichiers de sauvegarde **depuis cette machine** (`<poste>`), aux chemins enregistrés sur
+> le serveur `<serveur>`. Les sauvegardes stockées sur les disques locaux du serveur ne seront pas trouvées et
+> les jours correspondants n'apparaîtront pas comme restaurables. Pour un usage normal, lancez SSMS sur le
+> serveur SQL.
+
+Les chemins UNC enregistrés dans `msdb` restent utilisables depuis un poste distant.
+
+### 1.3 Hors périmètre (v1)
+
+- Restauration à un instant précis via les sauvegardes de **journal** (le driver n'applique jamais les logs : la granularité est l'heure de fin d'un full ou d'un diff).
+- Sauvegardes vers **URL**, **bande**, ou **VDI** des outils tiers (Commvault, Veeam, NetBackup, Rubrik…) : affichées comme non lisibles.
+- Historique des autres réplicas d'un groupe de disponibilité : seul le `msdb` du serveur local est lu.
+- Authentification Entra ID.
+- Restauration *en place* (écraser la table d'origine) : interdite par conception.
+- Réinjection automatique (MERGE) des lignes restaurées.
+- Objets dépendants : index non cluster, contraintes FK / CHECK / DEFAULT, triggers, permissions, statistiques, RLS, masquage.
+
+---
+
+## 2. Faits établis sur les briques
+
+Vérifiés dans les dépôts locaux `FastTransfer` (PR #128, v1.1.0) et `ArpeMSBAK` (driver 0.3.1) le 2026-11-21.
+
+### 2.1 FastTransfer 1.1.0
+
+| Fait | Conséquence |
+|---|---|
+| Source `backup_mssql` : `--sourceserver` = **répertoire** des backups, `--sourcedatabase` = **noms de fichiers ou motifs séparés par `;`** (full, diff, toutes les bandes), transmis au driver en `adbc.arpemsbackup.path` / `.file`. | Full et diff doivent aujourd'hui être **dans le même répertoire** → dépendance **D6** pour les structures `FULL\` / `DIFF\` (Ola Hallengren). |
+| Une source backup **n'accepte qu'une cible `adbc_*`**. | Cible : `--targetconnectiontype adbc_mssql`. |
+| Lit **la version la plus récente** que contiennent les fichiers fournis. | L'extension passe **exactement** le full et le diff du point choisi, jamais un motif. |
+| Le backup est ouvert et la table cherchée **avant** `--loadmode Truncate`. | Un backup refusé ou une table absente laisse la cible intacte. |
+| Méthodes parallèles : `None` et `Physical` (→ `Pages`). | `Physical` au-delà d'un seuil de lignes. |
+| `--query` limitée à `SELECT * \| col, … FROM [schema.]table` (+ `TOP n`). | Permet d'exclure des colonnes non supportées (`json`, `vector(n, float16)`). |
+| Backups chiffrés / TDE : `--sourceuser` = fichier de clé privée, `--sourcepassword` = mot de passe. | Étape *Certificat* optionnelle. |
+| `FASTTRANSFER_BACKUP_RESTORE_POINT` n'accepte que `latest` / `full`. | Choisir un backup set précis → **D4**. |
+| La table cible doit exister ; `--mapmethod Name` disponible. | L'extension crée la table ; mapping par nom. |
+| Secrets uniquement en argument de ligne de commande. | **D5**. |
+| Aucune progression exploitable par programme (pas de compteur pour la cible ADBC). | Barre de progression → **D3** (driver) + **D7** (FastTransfer). |
+| Pas de commande de vérification de licence ; `--license` cherche par défaut `FastTransfer.lic` **dans le répertoire courant**, puis à côté du binaire ; exit code 99 sans bloc ADBC. | L'extension passe toujours `--license` explicitement et fixe le répertoire de travail ; vérification préalable → **D8**. |
+
+### 2.2 Driver ADBC ArpeMSBackup 0.3.1
+
+| Fait | Conséquence |
+|---|---|
+| `ExecuteSchema`, `GetTableSchema`, `GetInfo` supportés ; chaque champ porte son type SQL Server (`ARPEMSBACKUP:type`) et sa nullabilité réelle. | Les **colonnes** d'une table peuvent déjà être reconstruites. |
+| **`GetObjects` / `GetTableTypes` non implémentés.** | Pas de liste des tables d'un backup → **D1**. |
+| Le catalogue interne décode `sysschobjs`, `sysclsobjs`, `syscolpars`, `sysrowsets`, `sysallocunits` (lignes, partitions, pages), **pas** `sysidxstats` / `sysiscols` ni la compression. | Statistiques (lignes, réservé, données, index) atteignables → **D1** ; index et compression → **D2**. |
+| `restore_point` = `latest` \| `full`. | Fichier `WITH NOINIT` à plusieurs diff : seul le plus récent est lisible → **D4**. |
+| `restore_point.effective` (JSON : fichiers, sets, GUID, dates) et métadonnées `ARPEMSBACKUP:backup_finish_date` / `backup_chain`. | Contrôle *a posteriori* du point lu. |
+| L'ouverture d'un gros backup compressé l'**indexe** (minutes), puis le cache. | Phase longue à rendre visible → **D3**. |
+| Win x64 / Linux x64. | Compatible SSMS 21/22 (64 bits). |
+
+### 2.3 SSMS
+
+- **SSMS 21** : shell Visual Studio 2022, 64 bits. **SSMS 22** : shell Visual Studio 2026, 64 bits.
+- Microsoft **ne supporte pas officiellement** les extensions tierces (sans les bloquer) et n'a pas de marketplace SSMS ; une galerie communautaire existe ([SSMS Extension Gallery](https://erikej.github.io/SsmsExtensions/)).
+- Le menu contextuel de l'Object Explorer passe par des **API non documentées** (`Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer`, `INodeInformation`, `IObjectExplorerService`) → **risque n°1, prototypé en premier** (jalon 0, § 14).
+
+---
+
+## 3. Parcours utilisateur
+
+### 3.1 UC1 — depuis une table
+
+1. Clic droit sur `dbo.Orders` → **FastRestore › Restaurer la table…**
+2. **Point de restauration** : calendrier + frise de la journée (§ 4).
+3. **Cible** : instance et base (par défaut celles du nœud), schéma (par défaut celui de la table), suffixe (`_restore_{yyyyMMdd}`), nom résultant affiché en direct (✔ disponible / ✖ existe déjà).
+4. **Options avancées** (repliées, § 6).
+5. **Résumé** : fichiers lus, DDL (onglet), commande FastTransfer (secrets masqués), lignes et taille de la table au point choisi. **Exécuter** / **Générer le script** / **Copier**.
+6. **Exécution** : progression, journal, annulation (§ 8).
+
+### 3.2 UC2 — depuis une base
+
+1. Clic droit sur la base → **FastRestore › Restaurer des tables…**
+2. **Point de restauration** (identique).
+3. **Tables** : grille des tables **trouvées dans le backup** au point choisi :
+
+   | ☐ | Schéma | Table | Lignes | Réservé | Données | Index | Inutilisé | Partitions | Type | Existe dans la base | Remarques |
+   |---|---|---|---|---|---|---|---|---|---|---|---|
+
+   *Type* : heap / cluster / columnstore. *Remarques* : colonnes non supportées, table chiffrée… Filtre texte, tri sur chaque colonne, total des lignes et du volume cochés.
+4. **Cible** : instance / base / suffixe communs ; validation par table ; les tables en conflit sont décochées et signalées.
+5. **Options, résumé, exécution** : une ligne de progression par table.
+
+### 3.3 Règles bloquantes
+
+- *Suivant* (étape Cible) n'est actif que si **aucun** objet `<schema>.<table><suffixe>` n'existe dans la base cible (`sys.objects`, tout type), revérifié juste avant le `CREATE TABLE`.
+- Nom ≤ 128 caractères ; caractères du suffixe après expansion : `[A-Za-z0-9_\-$#@]` ; noms toujours échappés (`QUOTENAME`).
+- Point de restauration *restaurable* (§ 4.2).
+- **FastTransfer** trouvé, version ≥ 1.1.0, signature Authenticode valide, **licence présente et valide** : sinon l'assistant est **bloqué** sur un écran unique :
+
+  > FastRestore a besoin de FastTransfer 1.1 ou plus récent, avec une licence valide.
+  > [Obtenir une licence d'essai de FastTransfer](https://arpe.io/get-trial?product=FastTransfer) · [Configurer l'emplacement…]
+
+---
+
+## 4. Points de restauration
+
+### 4.1 Source : `msdb` du serveur local
+
+- `msdb.dbo.backupset` : `type` (`D` full, `I` diff), `is_copy_only`, `backup_set_uuid`, `differential_base_guid`, `database_guid`, `first_lsn`, `last_lsn`, `database_backup_lsn`, `backup_finish_date`, `is_damaged`, `has_incomplete_metadata`, `key_algorithm` / `encryptor_type`, `compressed_backup_size`, `backup_size`, `media_set_id`, `position`.
+- `msdb.dbo.backupmediafamily` : `physical_device_name`, `family_sequence_number`, `device_type` (2 = disque).
+- Présence de chaque fichier vérifiée **depuis la machine SSMS** (`File.Exists`, taille).
+
+### 4.2 Restaurabilité
+
+| Point | Restaurable si |
+|---|---|
+| **Full** (copy-only compris) | toutes ses bandes présentes (un miroir complet suffit), `is_damaged = 0`, disque. |
+| **Diff** | lui-même restaurable **et** son full de base (`differential_base_guid` = `backup_set_uuid` du full, non copy-only) restaurable. |
+| Fichier réécrit | un set plus récent (ordre `backup_set_id` de msdb, qui départage les backups finis dans la même seconde) écrit dans le même fichier à une position ≤ : le fichier ne contient plus ce backup. Un fichier plus ancien que la fin du backup (tolérance 2 min) n'est pas ce backup. |
+| Fichier `WITH NOINIT` contenant un full ou diff plus récent de la base | non restaurable tant que **D4** n'est pas livrée (le driver lirait le plus récent). Les logs plus récents ne comptent pas. |
+| Fichier contenant aussi une **autre base** (ou une autre lignée) | non restaurable : le driver refuse les fichiers de plusieurs bases. D'où la requête msdb qui lit aussi les sets des autres bases écrits dans nos fichiers. |
+| Full et diff dans des répertoires différents | non restaurable tant que **D6** n'est pas livrée. |
+| Backup chiffré (`key_algorithm`) ou base **TDE** (`sys.databases.is_encrypted`, msdb n'enregistre pas le TDE) | affiché, non exécutable en J1 : l'étape *Certificat* viendra plus tard. |
+| Autre lignée (`database_guid` ≠ celui de la base vivante) | non restaurable. |
+
+Validé sur le msdb réel de l'instance de développement (test `MsdbIntegrationTests`, variable `FASTRESTORE_TEST_SERVER`). Garde-fou d'exécution : avant de créer la table, la date de la version lue par le moteur (`ARPEMSBACKUP:backup_finish_date`) est comparée à celle du point choisi ; un écart arrête tout.
+
+### 4.3 Calendrier + frise de la journée
+
+| Jour | Marque |
+|---|---|
+| Point le plus récent du jour = **diff** restaurable (full + diff) | **rond vert** |
+| Point le plus récent du jour = **full** restaurable | **carré vert** |
+| Aucun point restaurable | rien (jour non sélectionnable) |
+
+- Sous le calendrier, une **frise horaire** de la journée sélectionnée montre tous ses points (● diff, ■ full, gris = non restaurable avec la raison en infobulle) ; le plus récent restaurable est présélectionné.
+- Le calendrier est le `System.Windows.Controls.Calendar` WPF, avec un style `CalendarDayButton` (marqueur ellipse / rectangle) aux couleurs du thème SSMS.
+- **Repli** : si le stylage du calendrier pose problème dans SSMS (thèmes, DPI), on le remplace par une **frise chronologique** de tous les backups (zoom jour / semaine / mois), avec les mêmes symboles.
+
+---
+
+## 5. Architecture
+
+```
+┌──────────────────────────── SSMS 22 / 21 ───────────────────────────────┐
+│  FastRestore.Vsix  (une seule VSIX, InstallationTarget SSMS 21-22)       │
+│     • accès Object Explorer par réflexion (SsmsApi), sans compiler      │
+│       contre SSMS ; mêmes noms pour SSMS 21 et 22                       │
+│     • connexion du nœud (SqlConnectionInfo)                             │
+│  FastRestore.UI  (WPF, MVVM, thème VS)                                   │
+│  FastRestore.Core                                                       │
+│     • msdb, restaurabilité, DDL, commandes, validation des noms          │
+└───────────────┬─────────────────────────────────────────────────────────┘
+                │ processus fils, JSON sur stdin/stdout (contrat versionné)
+┌───────────────▼─────────────────────────────────────────────────────────┐
+│ FastRestore.Engine.exe (net472, x64, open source, dans la VSIX)          │
+│   • tables : liste + statistiques d'un backup au point choisi            │
+│   • schema : colonnes, index cluster, compression d'une table            │
+│   (charge le driver ArpeMSBackup livré avec FastTransfer)               │
+└───────────────┬─────────────────────────────────────────────────────────┘
+                │ processus fils, un par table
+┌───────────────▼─────────────────────────────────────────────────────────┐
+│ FastTransfer.exe ≥ 1.1 (commercial, installé par l'utilisateur)         │
+│   backup_mssql ──► adbc_mssql (--loadmode Truncate, --mapmethod Name)    │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### 5.1 Pourquoi un moteur hors processus (même en 64 bits)
+
+- Un plantage du code natif (backup corrompu…) ne fait pas tomber SSMS.
+- Aucun conflit d'assemblies (Apache.Arrow, System.Memory…) avec SSMS et ses autres extensions.
+- La VSIX ne contient que du code managé open source ; le driver commercial n'est chargé que hors de SSMS, depuis l'installation de FastTransfer.
+- Le moteur est testable et utilisable seul (`FastRestore.Engine.exe tables --dir … --files …`).
+
+### 5.2 Briques réutilisées
+
+| Besoin | Composant |
+|---|---|
+| Fenêtres, thèmes, commandes | SDK Visual Studio, `DialogWindow`, `EnvironmentColors` ; [Community.VisualStudio.Toolkit](https://github.com/VsixCommunity/Community.VisualStudio.Toolkit) si validé au jalon 0 |
+| MVVM | base minimale maison (`ObservableObject`, `RelayCommand`) : aucune bibliothèque de plus chargée dans SSMS |
+| Calendrier, frise, grilles | contrôles WPF standard (`Calendar`, `DataGrid`, `ItemsControl`) stylés |
+| DDL, existence d'objets, connexion à une autre instance | **SMO** et **Microsoft.Data.SqlClient** déjà chargés par SSMS |
+| Lecture ADBC (moteur) | `Apache.Arrow.Adbc` C# (Apache-2.0, netstandard2.0), driver chargé depuis l'installation de FastTransfer ; JSON par `DataContractJsonSerializer` des deux côtés |
+| Mises à jour | flux VSIX (§ 11) |
+
+Pas de suite de contrôles commerciale (Telerik, DevExpress…) : licence incompatible avec l'open source et risque de conflits dans SSMS.
+
+---
+
+## 6. Structure de la table restaurée
+
+### 6.1 Règle générale
+
+La structure vient **toujours du backup** au point choisi, même si la table existe encore (décision Q6). Si la
+table vivante a une structure différente, l'assistant affiche le **diff des colonnes** à titre d'information.
+
+| Élément | Règle |
+|---|---|
+| Colonnes, types, nullabilité | backup (`GetTableSchema` + `ARPEMSBACKUP:type`, disponible aujourd'hui) |
+| Collation | backup (D2) ; en attendant, collation de la table vivante si elle existe, sinon collation par défaut de la base cible, avec avertissement |
+| `IDENTITY` | colonne créée **sans** propriété identity (valeurs conservées) |
+| Colonnes calculées persistées | colonnes ordinaires du type calculé ; non persistées : omises |
+| `rowversion` | `binary(8)` |
+| Tables temporelles | colonnes de période en `datetime2` ordinaires, sans versioning |
+| `json`, `vector(n, float16)`, FILESTREAM | exclues via `--query SELECT col, … FROM …` si *Exclure les colonnes non supportées* est coché ; sinon table non restaurable |
+| Always Encrypted | données copiées chiffrées, avertissement |
+
+### 6.2 Options avancées
+
+| Option | Valeurs | Défaut |
+|---|---|---|
+| Structure | **Heap** · **Index cluster de la table d'origine** · **Columnstore cluster** | Heap |
+| Compression (heap / cluster) | `NONE` · `ROW` · `PAGE` · *comme l'origine* | *comme l'origine* |
+| Compression columnstore | `COLUMNSTORE` · `COLUMNSTORE_ARCHIVE` | `COLUMNSTORE` |
+| Moment de création de l'index | **après** le chargement · avant | après |
+| PK cluster d'origine | **index cluster unique** · contrainte PK renommée `<pk><suffixe>` | index unique |
+| Partitionnement | non partitionné · même schéma de partition (s'il existe dans la base cible) | non partitionné |
+| Filegroup | filegroups de la base cible | défaut |
+
+- *Index cluster d'origine* et *comme l'origine* : lus **dans le backup** (D2). En attendant D2 : lus sur la table vivante si elle existe et que toutes les colonnes de la clé existent dans la structure du backup ; sinon option grisée.
+
+### 6.3 Exécution
+
+| Option | Défaut |
+|---|---|
+| Méthode parallèle | `Physical` si lignes ≥ 1 000 000, sinon `None` |
+| `--degree` | `-2` (cœurs / 2) |
+| Tables en parallèle (UC2) | 1 |
+| Échec d'une table | continuer les suivantes |
+| Supprimer la table créée si son transfert échoue | oui |
+| Journaux / niveau | `%LOCALAPPDATA%\FastRestore\logs`, `Information` |
+
+---
+
+## 7. Nom cible et suffixe
+
+- Suffixe par défaut : **`_restore_{yyyyMMdd}`**, où la date est celle du **point de restauration** (fin du backup lu), pas la date du jour.
+- Jetons : `{yyyyMMdd}`, `{HHmm}`, `{yyyyMMdd_HHmm}` ; texte libre autour.
+- Deux points du même jour donnent le même nom : le second est refusé par la règle d'unicité, et l'assistant suggère d'ajouter `{HHmm}`.
+
+---
+
+## 8. Exécution
+
+### 8.1 Commande générée (par table)
+
+```powershell
+& "C:\Program Files\FastTransfer\FastTransfer.exe" `
+  --sourceconnectiontype "backup_mssql" `
+  --sourceserver "D:\Backups\SALES" `
+  --sourcedatabase "SALES_FULL_20261115_010000.bak;SALES_DIFF_20261120_010000.bak" `
+  --sourceschema "dbo" `
+  --sourcetable "Orders" `
+  --targetconnectiontype "adbc_mssql" `
+  --targetserver "sqlprod01" `
+  --targettrusted `
+  --targetdatabase "SALES" `
+  --targetschema "dbo" `
+  --targettable "Orders_restore_20261120" `
+  --loadmode "Truncate" `
+  --mapmethod "Name" `
+  --method "Physical" `
+  --degree -2 `
+  --runid "FastRestore_SALES_dbo.Orders_20261120T010000" `
+  --license "C:\Program Files\FastTransfer\FastTransfer.lic" `
+  --nobanner
+```
+
+- `--sourcedatabase` = liste explicite (full + bandes + diff + bandes).
+- `--license` toujours explicite ; répertoire de travail = un répertoire de l'extension (jamais celui de l'utilisateur).
+- Jamais `FASTTRANSFER_BACKUP_RESTORE_MODE=best_effort` (lirait une version plus ancienne sans le dire).
+- `--loadmode Truncate` n'est utilisé que sur une table **créée par l'extension dans la même exécution** : une table que l'extension n'a pas créée n'est jamais tronquée.
+
+### 8.2 Séquence par table
+
+1. Revalider que le nom cible n'existe pas.
+2. Moteur `schema` : la table existe dans le backup au point choisi ; colonnes, index, compression.
+3. `CREATE TABLE` (heap) ; propriété étendue `FastRestore.Source` (point, fichiers, date, utilisateur).
+4. FastTransfer ; suivi de la progression.
+5. Succès : index cluster / columnstore si demandé après chargement.
+6. Contrôles : lignes chargées = lignes du backup (D1) ; `restore_point.effective` = point demandé ; écart = erreur ou avertissement.
+7. Échec : suppression de la table (option), log conservé.
+
+### 8.3 Progression et suivi
+
+Fenêtre non modale (SSMS reste utilisable) et volet *Output › FastRestore*.
+
+| Phase | Source de la progression | Affichage |
+|---|---|---|
+| Indexation du backup (premier accès) | driver (D3) relayé par FastTransfer (D7) | % des octets du backup |
+| Transfert | FastTransfer (D7) : lignes écrites / lignes attendues (D1, D3) | % + lignes/s + temps restant |
+| Création de l'index | `sys.dm_exec_requests` (indéterminé si absent) | barre indéterminée + durée |
+
+Sans D3/D7 : barre indéterminée, durée écoulée, dernier message du log. **Annuler** : Ctrl+C sur FastTransfer, kill après délai, nettoyage. Rapport final : lignes, durées, logs, bouton *Afficher dans l'Object Explorer*.
+
+---
+
+## 9. Connexions et droits
+
+### 9.1 Source des métadonnées
+
+Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
+
+### 9.2 Cible
+
+- Par défaut : instance et base du nœud.
+- **Autre base** de la même instance : liste déroulante.
+- **Autre instance** : champ serveur + authentification **Windows** ou **SQL** (v1), puis liste des bases ; les connexions déjà ouvertes dans l'Object Explorer sont proposées.
+- Windows → `--targettrusted`. SQL → login + mot de passe transmis à FastTransfer hors ligne de commande (D5). Tant que D5 n'existe pas, la connexion SQL est **désactivée** pour la cible (pas de mot de passe dans la liste des processus).
+
+### 9.3 Droits vérifiés au lancement
+
+| Où | Droit |
+|---|---|
+| `msdb` (serveur du nœud) | `SELECT` sur `backupset`, `backupmediafamily` |
+| Base cible | `CREATE TABLE`, `ALTER` sur le schéma, `INSERT`, `ALTER` sur la table (index) |
+| Fichiers | lecture des `.bak` par le compte Windows qui exécute SSMS |
+| Backups chiffrés / TDE | lecture du fichier de clé privée |
+
+---
+
+## 10. Sécurité
+
+- **Aucun binaire commercial dans la VSIX.** FastTransfer est localisé par : page d'options, variable `FASTTRANSFER_HOME`, emplacements d'installation standard (pas le `PATH` ni le répertoire courant).
+- Avant chaque lancement : **signature Authenticode** de `FastTransfer.exe` (éditeur ARPE attendu) et version ≥ 1.1.0 ; même contrôle sur la DLL du driver chargée par le moteur.
+- **Secrets** : jamais sur la ligne de commande, dans les logs, les scripts générés ni la configuration ; mot de passe du certificat protégé par DPAPI utilisateur s'il est mémorisé.
+- **Injection SQL** : identifiants via `QUOTENAME`, valeurs paramétrées.
+- **Rien de destructif sur l'existant** : pas de `DROP` / `TRUNCATE` sur un objet que l'extension n'a pas créé.
+- **Aucun appel réseau** hors SQL Server et fichiers ; pas de télémétrie. Seule exception, opt-in : vérification de mise à jour sur GitHub Releases.
+- Chaîne de build : VSIX signée (§ 11.1), SBOM CycloneDX, provenance SLSA, CodeQL, Dependabot, versions épinglées.
+- README et *À propos* : l'extension est sous **Apache-2.0** ; FastTransfer et les drivers ADBC sont des **composants commerciaux sous licence séparée**, non inclus.
+
+---
+
+## 11. Distribution et mises à jour
+
+| Canal | Usage |
+|---|---|
+| GitHub Releases `arpe-io/SSMS-FastRestore` | VSIX signées (une par version de SSMS), notes de version, SBOM |
+| [SSMS Extension Gallery](https://erikej.github.io/SsmsExtensions/) | découvrabilité tant qu'il n'y a pas de marketplace officielle |
+| Flux Atom de galerie (Open VSIX Gallery ou flux arpe-io) | mises à jour automatiques via *Extensions › Gérer* de SSMS 21/22 |
+| Marketplace officielle SSMS | dès son ouverture |
+
+### 11.1 Signature de code
+
+| Option | Coût | Éditeur affiché | Points d'attention |
+|---|---|---|---|
+| [SignPath Foundation](https://signpath.org/) (programme open source) | gratuit | « SignPath Foundation » | build entièrement automatisé depuis le dépôt public, licence OSI, MFA obligatoire, mention « Free code signing provided by SignPath.io, certificate by SignPath Foundation ». Ses conditions excluent les composants propriétaires **dans le projet** : à confirmer avec SignPath qu'une simple dépendance d'exécution vers FastTransfer (non distribué) est acceptée. Support des VSIX à vérifier. |
+| Certificat d'ARPE (celui qui signe déjà FastTransfer, ou Azure Artifact Signing) | coût d'ARPE, faible | « ARPE » | cohérent avec la signature de FastTransfer vérifiée par l'extension ; aucune condition sur la nature du projet |
+
+**Décision : certificat d'ARPE**, d'où le dépôt sur l'organisation `aetperf`, qui porte les informations de signature. Les VSIX se signeront avec l'outil `sign` de Microsoft ([guide](https://devblogs.microsoft.com/visualstudio/sign-vsix-packages-with-sign-cli/)). **Signature reportée** : on commence par des builds locaux non signés (`scripts/build.ps1`, `scripts/install-local.ps1`).
+
+---
+
+## 12. Structure du dépôt
+
+```
+src/
+  FastRestore.Core/            netstandard2.0 : nœud OE (URN), msdb, règles, DDL, commandes, validation
+  FastRestore.UI/              net472 WPF : assistant, calendrier, frise (thème VS)
+  FastRestore.Engine/          net472 x64 (présent partout où SSMS tourne) : schema via ADBC, contrat JSON
+  FastRestore.Vsix/            net472 : package, manifeste, menus OE, accès SSMS par réflexion ; une seule VSIX
+scripts/
+  build.ps1                    MSBuild de VS (vswhere) + tests ; artifacts\FastRestore.Vsix.vsix
+  install-local.ps1            VSIXInstaller de SSMS 22, instance SSMS uniquement
+tests/
+  FastRestore.Core.Tests/      restaurabilité (msdb simulés), DDL, noms, suffixes
+  FastRestore.Engine.Tests/    sur des .bak de test
+  Integration/                 SQL Server en conteneur : backups full/diff, restauration bout à bout
+docs/
+```
+
+- **Une seule VSIX, sans référence aux assemblies de SSMS à la compilation.** `SqlWorkbench.Interfaces.dll` n'existe pas en paquet NuGet et ne peut pas être copiée dans le dépôt ; installer SSMS sur un runner CI serait trop lourd. L'extension atteint donc par réflexion, dans les assemblies chargées par SSMS, les quelques membres qu'elle utilise, listés dans `Core/SsmsContract.cs`, et résolus une fois au démarrage (`SsmsApi`). Un membre introuvable est journalisé et les menus restent désactivés. Les mêmes noms servent pour SSMS 21 et 22 : pas d'adaptateur par version.
+- **Tests de contrat** (`SsmsContractTests`, `MetadataLoadContext`) : vérifient chaque membre contre l'installation SSMS locale, sans la charger ; sautés quand SSMS est absent (CI). À relancer après chaque mise à jour de SSMS.
+- Requêtes SQL : le `Microsoft.Data.SqlClient` chargé par SSMS, créé par réflexion et utilisé via `System.Data.Common.DbConnection`, à partir de la chaîne de connexion du nœud (`SqlConnectionInfo.ConnectionString`, jamais journalisée).
+- Le menu contextuel passe par la propriété non publique `Tree` du service Object Explorer (le `TreeView` WinForms) et son événement `ContextMenuStripChanged`, comme [SSMS Object Explorer Menu](https://github.com/brink-daniel/ssms-object-explorer-menu). Le nœud est identifié par son URN (`NavigationContext`), sa connexion par `INodeContext.Connection` (`SqlConnectionInfo`).
+- Interface en **anglais** ; localisation française ensuite (ressources).
+
+CI GitHub Actions (`.github/workflows/ci.yml`) : un seul job `windows-latest`, sans SSMS : build de la VSIX non signée + tests unitaires (contrat sautés), artefact conservé 7 jours ; déclenché par les push sur `main` et les PR vers `main` touchant `src/`, `tests/`, les scripts ou la configuration de build ; la documentation seule ne déclenche rien. Plus tard : intégration et signature sur tag.
+
+---
+
+## 13. Dépendances sur les composants commerciaux
+
+| # | Composant | Évolution | Débloque | Issue |
+|---|---|---|---|---|
+| **D1** | ArpeMSBackup | Lister schémas / tables / colonnes (`GetObjects`) + **statistiques par table** : lignes, réservé, données, index, inutilisé, partitions, type (heap / cluster / columnstore) | UC2, contrôle des lignes, % de progression | [ArpeMSBackup#68](https://github.com/aetperf/ArpeMSBackup/issues/68) |
+| **D2** | ArpeMSBackup | Métadonnées de structure : index (cluster, clés, ordre, unicité, PK, columnstore), compression par partition, schéma / fonction de partition, identity, colonnes calculées, collation | Index cluster et compression d'origine pour une table droppée, collation | [ArpeMSBackup#69](https://github.com/aetperf/ArpeMSBackup/issues/69) |
+| **D3** | ArpeMSBackup | Progression : indexation du backup (octets lus / total) et lignes attendues / lues par flux | Barre de progression | [ArpeMSBackup#70](https://github.com/aetperf/ArpeMSBackup/issues/70) |
+| **D4** | ArpeMSBackup + FastTransfer | `restore_point` = un **backup set précis** (`backup_set_uuid`), accepté aussi par `FASTTRANSFER_BACKUP_RESTORE_POINT` | Fichiers `WITH NOINIT` ; garantie du point lu | [ArpeMSBackup#71](https://github.com/aetperf/ArpeMSBackup/issues/71), [FastTransfert#131](https://github.com/aetperf/FastTransfert/issues/131) |
+| **D5** | FastTransfer | Secrets hors ligne de commande (variable d'environnement nommée ou stdin) | Cible en authentification SQL ; mot de passe du certificat | [FastTransfert#132](https://github.com/aetperf/FastTransfert/issues/132) |
+| **D6** | FastTransfer | `backup_mssql` : chemins complets dans `--sourcedatabase` (fichiers de plusieurs répertoires), comme `backup_rman` | Structures `FULL\` / `DIFF\` séparées | [FastTransfert#133](https://github.com/aetperf/FastTransfert/issues/133) |
+| **D7** | FastTransfer | Progression lisible par programme (JSON lines sur stderr ou fichier) : phase, lignes, total attendu, octets indexés | Barre de progression | [FastTransfert#134](https://github.com/aetperf/FastTransfert/issues/134) |
+| **D8** | FastTransfer | Vérifier une licence sans transfert (`--checklicense`, sortie JSON : produit, bloc ADBC, expiration) | Blocage propre de l'assistant | [FastTransfert#135](https://github.com/aetperf/FastTransfert/issues/135) |
+
+---
+
+## 14. Jalons
+
+| Jalon | Contenu | Dépend de |
+|---|---|---|
+| **J0 – Prototype de faisabilité** | VSIX SSMS 22 : entrée de menu sur les nœuds Table et Base, lecture de la connexion du nœud, fenêtre WPF thémée ; même chose sous SSMS 21 | — |
+| **J1 – UC1 minimal** | msdb + calendrier/frise, table existante, structure depuis le backup, heap, cible même base, Windows, exécution FastTransfer, barre indéterminée. Options : emplacement de FastTransfer et de la licence, FastTransfer non signé autorisé (builds de développement), éditeur attendu. Un nœud *base* affiche pour l'instant un message (UC2 attend D1) | — |
+| **J2 – Options** | index cluster d'origine (table vivante), compression, columnstore, autre base / instance, script généré, suffixes à jetons | — |
+| **J3 – UC2** | liste des tables + statistiques, tables droppées, sélection multiple | D1 |
+| **J4 – Fiabilité** | backup set précis, progression réelle, authentification SQL, dossiers séparés, contrôle de licence | D3, D4, D5, D6, D7, D8 |
+| **J5 – Structure complète** | index / compression / collation des tables droppées depuis le backup | D2 |
+| **J6 – Publication** | signature, galerie, flux de mise à jour | — |
+
+---
+
+## 15. Décisions
+
+| # | Sujet | Décision (2026-11-21) |
+|---|---|---|
+| Q1 | Versions de SSMS | 22, puis 21 ; 20 abandonné (32 bits) |
+| Q2 | Où tourne FastTransfer | sur la machine SSMS ; usage prévu sur le serveur ; avertissement sinon (§ 1.2) |
+| Q3 | Correspondance de chemins | aucune |
+| Q4 | Calendrier | calendrier + frise de la journée ; repli sur une frise globale si le calendrier pose problème |
+| Q5 | Évolutions des drivers / FastTransfer | envisageables : issues à ouvrir ; ajouter les statistiques de tables et la progression |
+| Q6 | Dérive de schéma | structure du backup |
+| Q7 | Cible | même base, autre base ou autre instance |
+| Q8 | Authentification | Windows et SQL en v1 |
+| Q9 | Groupes de disponibilité | `msdb` du serveur local uniquement |
+| Q10 | Suffixe | `_restore_{yyyyMMdd}` (date du point de restauration) |
+| Q11 | Licence de l'extension | Apache-2.0 ; signature : § 11.1 |
+| Q12 | Licence FastTransfer absente | blocage + lien https://arpe.io/get-trial?product=FastTransfer |

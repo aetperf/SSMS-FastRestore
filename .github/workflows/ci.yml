@@ -1,0 +1,53 @@
+name: CI
+
+# Builds the unsigned VSIX and runs the unit tests. SSMS is not installed on the runner: the extension does not
+# compile against SSMS, and the SSMS contract tests are skipped here (run them locally after each SSMS update).
+# Only changes to the code trigger it: documentation alone runs nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/build.ps1'
+      - 'FastRestore.slnx'
+      - 'Directory.Build.props'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/build.ps1'
+      - 'FastRestore.slnx'
+      - 'Directory.Build.props'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and test
+        shell: pwsh
+        run: ./scripts/build.ps1 -Configuration Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FastRestore-vsix-unsigned
+          path: artifacts/FastRestore.Vsix.vsix
+          retention-days: 7

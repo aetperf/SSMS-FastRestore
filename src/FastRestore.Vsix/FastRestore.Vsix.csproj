@@ -1,0 +1,72 @@
+<Project>
+  <!-- Explicit SDK imports: the VSSDK targets must be imported after the SDK's (see the end of the file). -->
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>FastRestore.Vsix</RootNamespace>
+    <AssemblyName>FastRestore.Vsix</AssemblyName>
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
+    <UseCodebase>true</UseCodebase>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <IncludeDebugSymbolsInVSIXContainer>true</IncludeDebugSymbolsInVSIXContainer>
+    <IncludeDebugSymbolsInLocalVSIXDeployment>true</IncludeDebugSymbolsInLocalVSIXDeployment>
+    <CopyBuildOutputToOutputDirectory>true</CopyBuildOutputToOutputDirectory>
+    <CreateVsixContainer>true</CreateVsixContainer>
+    <!-- The extension is installed into SSMS with scripts/install-local.ps1, not into Visual Studio. -->
+    <DeployExtension>false</DeployExtension>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2094">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!-- No SSMS assembly at compile time: SSMS members are reached by reflection (SsmsApi, Core/SsmsContract.cs),
+       so the VSIX builds without SSMS installed and one build serves several SSMS versions. -->
+  <ItemGroup>
+    <Reference Include="System.Data" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FastRestore.Core\FastRestore.Core.csproj" />
+    <ProjectReference Include="..\FastRestore.UI\FastRestore.UI.csproj" />
+    <!-- Built first, shipped in the VSIX under Engine\ (see IncludeEngineInVsix), never loaded into SSMS. -->
+    <ProjectReference Include="..\FastRestore.Engine\FastRestore.Engine.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="source.extension.vsixmanifest" SubType="Designer" />
+    <Content Include="..\..\LICENSE" Link="LICENSE">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+  </ItemGroup>
+
+  <PropertyGroup>
+    <EngineOutput>$(MSBuildThisFileDirectory)..\FastRestore.Engine\bin\$(Configuration)\net472\</EngineOutput>
+  </PropertyGroup>
+
+  <!-- The engine and its dependencies, in the Engine\ folder of the extension. Globs evaluated after the engine is built. -->
+  <Target Name="IncludeEngineInVsix" BeforeTargets="GetVsixSourceItems" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <EngineFile Include="$(EngineOutput)*.dll;$(EngineOutput)FastRestore.Engine.exe;$(EngineOutput)FastRestore.Engine.exe.config" />
+      <VSIXSourceItem Include="@(EngineFile)">
+        <VSIXSubPath>Engine</VSIXSubPath>
+      </VSIXSourceItem>
+    </ItemGroup>
+    <Error Condition="!Exists('$(EngineOutput)FastRestore.Engine.exe')" Text="FastRestore.Engine.exe not built: $(EngineOutput)" />
+  </Target>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <!-- VSToolsPath is set by the Microsoft.VSSDK.BuildTools package: pkgdef generation and the .vsix container. -->
+  <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="Exists('$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets')" />
+
+</Project>
