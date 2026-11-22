@@ -201,11 +201,11 @@
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="Rows" Binding="{Binding RowsText, Mode=OneWay}" SortMemberPath="Rows" Width="100" ElementStyle="{StaticResource FR.RightCell}" />
-            <DataGridTextColumn Header="Reserved" Binding="{Binding Reserved, Mode=OneWay}" SortMemberPath="Table.ReservedPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" />
-            <DataGridTextColumn Header="Data" Binding="{Binding Data, Mode=OneWay}" SortMemberPath="Table.DataPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" />
-            <DataGridTextColumn Header="Index" Binding="{Binding Index, Mode=OneWay}" SortMemberPath="Table.IndexPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" />
-            <DataGridTextColumn Header="Unused" Binding="{Binding Unused, Mode=OneWay}" SortMemberPath="Table.UnusedPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" />
+            <DataGridTextColumn Header="Rows" Binding="{Binding RowsText, Mode=OneWay}" SortMemberPath="Rows" Width="100" ElementStyle="{StaticResource FR.RightCell}" HeaderStyle="{StaticResource FR.RightHeader}" />
+            <DataGridTextColumn Header="Reserved" Binding="{Binding Reserved, Mode=OneWay}" SortMemberPath="Table.ReservedPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" HeaderStyle="{StaticResource FR.RightHeader}" />
+            <DataGridTextColumn Header="Data" Binding="{Binding Data, Mode=OneWay}" SortMemberPath="Table.DataPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" HeaderStyle="{StaticResource FR.RightHeader}" />
+            <DataGridTextColumn Header="Index" Binding="{Binding Index, Mode=OneWay}" SortMemberPath="Table.IndexPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" HeaderStyle="{StaticResource FR.RightHeader}" />
+            <DataGridTextColumn Header="Unused" Binding="{Binding Unused, Mode=OneWay}" SortMemberPath="Table.UnusedPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" HeaderStyle="{StaticResource FR.RightHeader}" />
             <DataGridTextColumn Header="Created" Binding="{Binding Created, Mode=OneWay}" SortMemberPath="Table.CreateDate" Width="130" ElementStyle="{StaticResource FR.TextCell}" />
             <DataGridTextColumn Header="Modified" Binding="{Binding Modified, Mode=OneWay}" SortMemberPath="Table.ModifyDate" Width="130" ElementStyle="{StaticResource FR.TextCell}" />
           </DataGrid.Columns>
@@ -234,6 +234,9 @@
       <!-- Target names -->
       <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Targets}">
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+          <!-- Where and how: instance, database and the defaults of every table, on the light blue of the cards. -->
+          <Border Style="{StaticResource FR.Card}">
+          <StackPanel>
           <local:TargetSelector DataContext="{Binding Target}" Margin="0,0,0,8" />
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="Schema" VerticalAlignment="Center" Width="70" />
@@ -263,13 +266,15 @@
           <TextBlock Text="Tokens: {yyyyMMdd}, {HHmm}, {yyyyMMdd_HHmm}, replaced by the date of the backup restored; the suffix may be empty in another database. Only a table restored earlier by FastRestore can be overwritten."
                      Style="{StaticResource FR.Muted}" Margin="0,6,0,0" TextWrapping="Wrap" />
           <TextBlock Text="{Binding SuffixProblem}" Foreground="{StaticResource FR.Failed}" Visibility="{Binding SuffixProblem, Converter={StaticResource VisibleWhen}}" Margin="0,4,0,0" />
+          </StackPanel>
+          </Border>
           <TextBlock Text="{Binding TargetsSummary}" FontWeight="SemiBold" Margin="0,8,0,0" />
         </StackPanel>
         <DataGrid ItemsSource="{Binding Targets}" IsReadOnly="True" Style="{StaticResource FR.Grid}">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Source schema" Binding="{Binding Schema, Mode=OneWay}" Width="110" ElementStyle="{StaticResource FR.TextCell}" />
             <DataGridTextColumn Header="Table" Binding="{Binding Name, Mode=OneWay}" Width="2*" ElementStyle="{StaticResource FR.TextCell}" />
-            <DataGridTextColumn Header="Rows" Binding="{Binding RowsText, Mode=OneWay}" SortMemberPath="Rows" Width="100" ElementStyle="{StaticResource FR.RightCell}" />
+            <DataGridTextColumn Header="Rows" Binding="{Binding RowsText, Mode=OneWay}" SortMemberPath="Rows" Width="100" ElementStyle="{StaticResource FR.RightCell}" HeaderStyle="{StaticResource FR.RightHeader}" />
             <DataGridTemplateColumn Header="Target schema" Width="150" SortMemberPath="TargetSchema">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
@@ -298,7 +303,7 @@
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTemplateColumn Header="Batch size" Width="100" SortMemberPath="BatchSize">
+            <DataGridTemplateColumn Header="Batch size" Width="100" SortMemberPath="BatchSize" HeaderStyle="{StaticResource FR.RightHeader}">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                   <TextBox Text="{Binding BatchSizeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextAlignment="Right" Margin="0,1" Padding="2,1"
@@ -357,7 +362,7 @@
                       <ToggleButton Grid.Column="3" Content="Log" IsChecked="{Binding IsLogOpen, Mode=TwoWay}" Padding="10,2" Margin="8,0,0,0" Style="{StaticResource FR.Toggle}" />
                     </Grid>
                     <TextBox Text="{Binding Log, Mode=OneWay}" Style="{StaticResource FR.LogBox}" MaxHeight="220" Margin="0,6,0,0"
-                             Visibility="{Binding IsLogOpen, Converter={StaticResource VisibleWhen}}" TextChanged="OnLogChanged" />
+                             Visibility="{Binding IsLogOpen, Converter={StaticResource VisibleWhen}}" local:LogTail.Follow="True" />
                   </StackPanel>
                 </Border>
                 <DataTemplate.Triggers>

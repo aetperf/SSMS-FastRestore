@@ -611,7 +611,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
         CancellationToken ct = _run.Token;
         IsRunning = true;
         bool created = false;
-        _logFile = Path.Combine(_backend.LogDirectory, $"{FastTransferCommand.RunId(request)}_{DateTime.Now:yyyyMMddHHmmss}.log");
+        _logFile = Path.Combine(_backend.LogDirectory, FastTransferCommand.LogFileName(request));
         try
         {
             Append($"Restoring {_node.Schema}.{_node.Table} from the {point.Kind.ToLowerInvariant()} backup of {point.Point.FinishDate:yyyy-MM-dd HH:mm:ss} into [{schema}].[{table}].");
@@ -717,7 +717,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
     {
         void Write()
         {
-            _log.AppendLine($"{DateTime.Now:HH:mm:ss} {line}");
+            _log.AppendLine(RunLog.Stamp(line));
             Raise(nameof(Log));
         }
 

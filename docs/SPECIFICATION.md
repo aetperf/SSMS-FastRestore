@@ -323,10 +323,14 @@ table vivante a une structure différente, l'assistant affiche le **diff des col
   --mapmethod "Name" `
   --method "Physical" `
   --degree -2 `
-  --runid "FastRestore_SALES_dbo.Orders_20261120T010000" `
+  --runid "FR-3f9c2a1b" `
   --license "C:\Program Files\FastTransfer\FastTransfer.lic" `
-  --nobanner
+  --nobanner `
+  --settingsfile "%LOCALAPPDATA%\FastRestore\logs\FastRestore_FastTransfer_Settings.json"
 ```
+
+- `--runid` = `FR-` + 8 chiffres hexadécimaux (nouveau GUID), différent pour chaque table restaurée ; il nomme aussi le log : `FastRestore_<base cible>_<schéma>.<table>_<runid>.log` dans `%LOCALAPPDATA%\FastRestore\logs`.
+- `--settingsfile` : un fichier de réglages Serilog écrit par l'extension, console seule, une ligne courte par événement (`{Timestamp:HH:mm:ss} {Level:u3} {Message:lj}`, par exemple `15:12:30 INF Provided Run ID : FR-12d3fa9e`) au lieu de la ligne par défaut de FastTransfer (date et fuseau, application, run id, niveau, table cible) qui cachait le message dans le log de l'assistant. Les lignes de FastRestore reçoivent l'heure ; celles de FastTransfer l'ont déjà.
 
 - `--sourcedatabase` = liste explicite (full + bandes + diff + bandes).
 - `--license` toujours explicite ; répertoire de travail = un répertoire de l'extension (jamais celui de l'utilisateur).

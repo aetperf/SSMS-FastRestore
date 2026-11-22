@@ -125,6 +125,21 @@
   </Style>
 
   <!-- Grids. -->
+  <!-- Column headers: the light blue of the cards, so the grids read like the backup card above them. -->
+  <Style x:Key="FR.GridHeader" TargetType="DataGridColumnHeader">
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.EnvironmentBackgroundBrushKey}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- The header of a number column, right-aligned over its values (FR.RightCell). -->
+  <Style x:Key="FR.RightHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource FR.GridHeader}">
+    <Setter Property="HorizontalContentAlignment" Value="Right" />
+  </Style>
+
   <Style x:Key="FR.Grid" TargetType="DataGrid">
     <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" />
     <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
@@ -139,18 +154,7 @@
     <Setter Property="CanUserResizeRows" Value="False" />
     <Setter Property="SelectionMode" Value="Single" />
     <Setter Property="RowHeight" Value="24" />
-    <Setter Property="ColumnHeaderStyle">
-      <Setter.Value>
-        <Style TargetType="DataGridColumnHeader">
-          <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" />
-          <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
-          <Setter Property="BorderThickness" Value="0,0,0,1" />
-          <Setter Property="Padding" Value="6,4" />
-          <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-      </Setter.Value>
-    </Setter>
+    <Setter Property="ColumnHeaderStyle" Value="{StaticResource FR.GridHeader}" />
     <Setter Property="CellStyle">
       <Setter.Value>
         <Style TargetType="DataGridCell">

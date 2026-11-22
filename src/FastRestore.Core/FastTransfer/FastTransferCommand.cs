@@ -25,6 +25,9 @@ public sealed class FastTransferRequest
 
     public string LicensePath { get; set; } = string.Empty;
 
+    /// <summary>FastTransfer's --runid: FR- and 8 hex digits, new for each request; it also names the log file.</summary>
+    public string RunId { get; set; } = FastTransferCommand.NewRunId();
+
     /// <summary>Rows from which the load runs in parallel (method Physical).</summary>
     public long? ExpectedRows { get; set; }
 
@@ -90,13 +93,20 @@ public static class FastTransferCommand
         if (parallel) arguments.AddRange(new[] { "--degree", request.Degree.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         arguments.AddRange(new[]
         {
-            "--runid", RunId(request),
+            "--runid", request.RunId,
             "--license", request.LicensePath,
             "--nobanner",
         });
         return arguments;
     }
 
-    public static string RunId(FastTransferRequest request) =>
-        $"FastRestore_{request.TargetDatabase}_{request.SourceSchema}.{request.SourceTable}_{request.Point.FinishDate:yyyyMMddTHHmmss}";
+    /// <summary>A run id: <c>FR-</c> and the first 8 hex digits of a new GUID.</summary>
+    public static string NewRunId() => "FR-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+
+    /// <summary>The log file of one table restore, named after its run id.</summary>
+    public static string LogFileName(string targetDatabase, string sourceSchema, string sourceTable, string runId) =>
+        $"FastRestore_{targetDatabase}_{sourceSchema}.{sourceTable}_{runId}.log";
+
+    public static string LogFileName(FastTransferRequest request) =>
+        LogFileName(request.TargetDatabase, request.SourceSchema, request.SourceTable, request.RunId);
 }

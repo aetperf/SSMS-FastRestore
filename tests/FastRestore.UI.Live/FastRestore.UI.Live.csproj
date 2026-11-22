@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Opens the FastRestore windows outside SSMS with the extension's real backend (RestoreBackend, compiled from the
+       VSIX sources): msdb, FastRestore.Engine and FastTransfer against a live instance. Restores real tables, saves a
+       PNG of each step. Run it with scripts/ui-live.ps1 on a test instance, never in CI. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <IsPackable>false</IsPackable>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <EngineOutput>$(MSBuildThisFileDirectory)..\..\src\FastRestore.Engine\bin\$(Configuration)\net472\</EngineOutput>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FastRestore.Core\FastRestore.Core.csproj" />
+    <ProjectReference Include="..\..\src\FastRestore.UI\FastRestore.UI.csproj" />
+    <ProjectReference Include="..\..\src\FastRestore.Engine\FastRestore.Engine.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The extension's backend as is; OutputLog, SsmsApi and OptionsPage (a DialogPage needs VS) are replaced by Stubs.cs. -->
+    <Compile Include="..\..\src\FastRestore.Vsix\RestoreBackend.cs" Link="Vsix\RestoreBackend.cs" />
+    <Compile Include="..\..\src\FastRestore.Vsix\NodeConnection.cs" Link="Vsix\NodeConnection.cs" />
+    <Compile Include="..\..\src\FastRestore.Vsix\Authenticode.cs" Link="Vsix\Authenticode.cs" />
+    <Compile Include="..\FastRestore.UI.Smoke\Program.Kit.cs" Link="Program.Kit.cs" />
+  </ItemGroup>
+
+  <!-- The engine next to the backend, in Engine\, as in the VSIX. -->
+  <Target Name="CopyEngine" AfterTargets="Build">
+    <ItemGroup>
+      <EngineFile Include="$(EngineOutput)*.dll;$(EngineOutput)FastRestore.Engine.exe;$(EngineOutput)FastRestore.Engine.exe.config" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(EngineOutput)FastRestore.Engine.exe')" Text="FastRestore.Engine.exe not built: $(EngineOutput)" />
+    <Copy SourceFiles="@(EngineFile)" DestinationFolder="$(OutDir)Engine" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

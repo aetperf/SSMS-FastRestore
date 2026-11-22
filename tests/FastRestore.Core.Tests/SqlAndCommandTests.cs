@@ -134,12 +134,24 @@ public class SqlAndCommandTests
         Assert.Equal("Physical", Value("--method"));
         Assert.Equal("-2", Value("--degree"));
         Assert.Equal(@"C:\FT\FastTransfer.lic", Value("--license"));
-        Assert.Equal("FastRestore_Sales_dbo.Orders_20261120T010000", Value("--runid"));
+        Assert.Matches("^FR-[0-9a-f]{8}$", Value("--runid"));
+        Assert.Equal(request.RunId, Value("--runid"));
+        Assert.Equal($"FastRestore_Sales_dbo.Orders_{request.RunId}.log", FastTransferCommand.LogFileName(request));
+        Assert.NotEqual(request.RunId, new FastTransferRequest().RunId);
 
         request.ExpectedRows = 10;
         args = FastTransferCommand.Arguments(request).ToList();
         Assert.Equal("None", Value("--method"));
         Assert.DoesNotContain("--degree", args);
+    }
+
+    [Fact]
+    public void FastTransfer_log_settings_are_valid_json_with_a_short_console_line()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(FastTransferLogSettings.Json);
+        var console = json.RootElement.GetProperty("Serilog").GetProperty("WriteTo")[0];
+        Assert.Equal("Console", console.GetProperty("Name").GetString());
+        Assert.Equal(FastTransferLogSettings.ConsoleTemplate, console.GetProperty("Args").GetProperty("outputTemplate").GetString());
     }
 
     [Fact]

@@ -248,6 +248,13 @@ internal sealed class RestoreBackend : IRestoreBackend
     public async Task<int> RunFastTransferAsync(IReadOnlyList<string> arguments, string logFile, Action<string> output, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
+
+        // Short console lines (time, level, message): FastTransfer's default line hides the message in the run log.
+        Directory.CreateDirectory(LogDirectory);
+        string settings = Path.Combine(LogDirectory, FastTransferLogSettings.FileName);
+        if (!File.Exists(settings) || File.ReadAllText(settings) != FastTransferLogSettings.Json) File.WriteAllText(settings, FastTransferLogSettings.Json, new UTF8Encoding(false));
+        arguments = arguments.Concat(new[] { "--settingsfile", settings }).ToList();
+
         using var writer = new StreamWriter(logFile, append: false, new UTF8Encoding(false)) { AutoFlush = true };
         writer.WriteLine("# " + CommandLine.ToPowerShell(FastTransfer!.Executable, arguments).Replace("\n", "\n# "));
         object gate = new();

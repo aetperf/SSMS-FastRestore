@@ -355,7 +355,7 @@ public sealed class RunItem : ObservableObject
     {
         lock (_log)
         {
-            _log.Append(DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)).Append(' ').AppendLine(line);
+            _log.AppendLine(RunLog.Stamp(line));
             if (_logDirty) return;
             _logDirty = true;
         }
@@ -366,4 +366,13 @@ public sealed class RunItem : ObservableObject
             Raise(nameof(Log));
         }));
     }
+}
+
+/// <summary>A line of a run log: FastRestore's own lines get the time; FastTransfer's already start with it.</summary>
+internal static class RunLog
+{
+    private static readonly System.Text.RegularExpressions.Regex Timed = new(@"^\d{2}:\d{2}:\d{2}\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public static string Stamp(string line) =>
+        Timed.IsMatch(line) ? line : DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " " + line;
 }

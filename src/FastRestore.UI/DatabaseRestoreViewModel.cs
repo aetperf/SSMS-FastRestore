@@ -667,7 +667,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         bool created = false;
         run.State = RunState.Running;
         run.Status = "Creating the table";
-        run.LogFile = Path.Combine(_backend.LogDirectory, $"FastRestore_{destination.Database}_{table.Schema}.{table.Name}_{point.FinishDate:yyyyMMddTHHmmss}_{DateTime.Now:yyyyMMddHHmmss}.log");
+        string runId = FastTransferCommand.NewRunId();
+        run.LogFile = Path.Combine(_backend.LogDirectory, FastTransferCommand.LogFileName(destination.Database, table.Schema, table.Name, runId));
         try
         {
             if (target.Overwrite)
@@ -720,6 +721,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
             run.Status = $"Loading {table.Rows:N0} rows";
             var request = new FastTransferRequest
             {
+                RunId = runId,
                 Point = point,
                 SourceSchema = table.Schema,
                 SourceTable = table.Name,

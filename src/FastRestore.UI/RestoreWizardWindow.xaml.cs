@@ -31,6 +31,4 @@ public partial class RestoreWizardWindow : Window
         _model.Shutdown();
         base.OnClosing(e);
     }
-
-    private void OnLogChanged(object sender, TextChangedEventArgs e) => LogBox.ScrollToEnd();
 }
