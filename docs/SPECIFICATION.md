@@ -109,16 +109,33 @@ Vérifiés dans les dépôts locaux `FastTransfer` (PR #128, v1.1.0) et `ArpeMSB
 
 ### 3.2 UC2 — depuis une base
 
-1. Clic droit sur la base → **FastRestore › Restaurer des tables…**
-2. **Point de restauration** (identique).
-3. **Tables** : grille des tables **trouvées dans le backup** au point choisi :
+Livré (J3, 2026-11-22), sur le modèle de la maquette fournie, en thème clair et sombre, sans aperçu des données.
 
-   | ☐ | Schéma | Table | Lignes | Réservé | Données | Index | Inutilisé | Partitions | Type | Existe dans la base | Remarques |
-   |---|---|---|---|---|---|---|---|---|---|---|---|
+1. Clic droit sur la base → **FastRestore › Restore tables from backup…**
+2. **Point de restauration** : calendrier et frise (composant commun aux deux assistants).
+3. **Tables** :
+   - **Carte d'en-tête** (msdb) : base, badge du type de backup, fichiers lus, serveur, version de SQL Server, type, taille, début, fin (durée), compression, copy-only ; carte **Database files** (`msdb.dbo.backupfile` : nom logique, filegroup, chemin, taille, part dans le backup).
+   - **Barre** : recherche, badge « N of M picked », total des lignes et des données cochées, *Select visible*, *Select none*, bouton bleu **Restore to Database…**
+   - **Grille** des tables du backup (`arpemsbackup.table_stats`, driver 0.4.0) : case à cocher (en-tête : un clic coche toutes les tables visibles, un autre les décoche), schéma, table (⚠ et raison si non restaurable : colonne `json` / `vector(n, float16)`, type non supporté), lignes, réservé, données, index, inutilisé, création, modification ; tri sur chaque colonne.
+   - **Détail** de la table sélectionnée : colonnes, type, nullabilité, identity, définition des colonnes calculées (lue dans le backup).
+4. **Nommage**, en tableau : suffixe commun (`_restore_{yyyyMMdd}`), **tables en parallèle** (défaut 4, de 1 à 16), une ligne par table cochée avec le nom cible et son état : *libre*, *existe (créée par FastRestore)*, *existe (pas par FastRestore)*. Case **Overwrite** par ligne et en en-tête (tout cocher / tout décocher). **Seule une table créée par FastRestore** (propriété étendue `FastRestore.Source`) peut être écrasée : elle est supprimée puis recréée. Une table utilisateur de même nom bloque : changer le suffixe.
+5. **Exécution** : une **barre de progression par table** (indéterminée pendant le transfert, verte terminée, rouge en échec), une barre globale, **Log** qui ouvre et ferme le journal de la table (ouvert d'office en cas d'échec), *Cancel all*. Les tables passent N par N (`SemaphoreSlim`) ; chaque FastTransfer reçoit `--degree -2N` pour partager les cœurs.
 
-   *Type* : heap / cluster / columnstore. *Remarques* : colonnes non supportées, table chiffrée… Filtre texte, tri sur chaque colonne, total des lignes et du volume cochés.
-4. **Cible** : instance / base / suffixe communs ; validation par table ; les tables en conflit sont décochées et signalées.
-5. **Options, résumé, exécution** : une ligne de progression par table.
+**Cible** (les deux assistants, 2026-11-22) : par défaut l'instance et la base de la source, et le schéma de chaque table source. Sélecteur commun : instance (une autre se rejoint en authentification Windows, *Connect* liste ses bases), base (bases en ligne, accessibles, en écriture, hors bases système) ; **schéma par défaut** (« keep the source schema » ou un schéma de la base cible pour toutes les tables) et **schéma par table** dans la grille (liste des schémas de la base cible). Un schéma absent de la base cible bloque la ligne. Le suffixe peut être vide quand la cible est une autre base. Le DDL et les contrôles de noms s'exécutent sur la cible ; FastTransfer reçoit `--targetserver` / `--targetdatabase` / `--targetschema` de la cible.
+
+**Stockage** (les deux assistants) : **filegroup** (« default filegroup », ou un filegroup de données en écriture de la base cible) et **compression** (None, ROW, PAGE, Columnstore), par défaut pour toutes les tables et table par table. La table est créée `ON [fg]` (et `TEXTIMAGE_ON [fg]` si elle a des colonnes LOB), `WITH (DATA_COMPRESSION = ROW|PAGE)`. **Columnstore** (décision du 2026-11-22) : `CREATE CLUSTERED COLUMNSTORE INDEX [i0] ON … ON [fg]` **dans la même transaction que le `CREATE TABLE`, avant le chargement** ; FastTransfer charge directement dans le columnstore. ArpeMSSQL envoie des sous-lots d'1 000 000 de lignes (`bulk_batch_size`), au-dessus des 102 400 lignes qui vont directement en rowgroups compressés : seule la fin de chaque flux passe par le delta store (vérifié sur SQL Server 2025 : 200 000 lignes chargées en masse dans une table vide avec `i0` → un rowgroup COMPRESSED). Les types qu'un columnstore refuse (text, ntext, image, xml, sql_variant, hierarchyid, geometry, geography, vector — `xml` refusé vérifié) font passer la table en PAGE, avec la raison ; une colonne calculée non persistée est acceptée (vérifié). Si SQL Server refuse malgré tout l'index, la table est recréée en PAGE avant le chargement, avec un avertissement.
+
+**Taille de lot** (les deux assistants, par défaut et par table) : avec une cible `adbc_*`, FastTransfer ignore `--batchsize` ; c'est le driver ArpeMSSQL qui découpe l'`INSERT BULK` (`arpemssql.bulk_batch_size`, 1 000 000 par défaut, 1 à 100 000 000). À la valeur par défaut, la commande reste `--targetserver` / `--targetdatabase` / `--targettrusted` ; sinon la cible passe par `--targetconnectstring`, construit comme FastTransfer le fait (instance nommée telle quelle, sinon hôte et port séparés, `trusted`, `encrypt`, `trust_server_cert`, `app_name=FastRestore`) plus `arpemssql.bulk_batch_size`, que FastTransfer route vers l'instruction d'ingestion. `--targetdatabase` est passé en plus, pour que la base figure dans le contexte des journaux de FastTransfer (le chargement fonctionne sans : vérifié sur 290 lignes, avec et sans l'option). En Columnstore, un lot de moins de 102 400 lignes est signalé (les lignes iraient au delta store).
+
+**Écrasement confirmé** (les deux assistants) : seule une table créée par FastRestore (`FastRestore.Source`) peut être écrasée ; une boîte de dialogue redemande confirmation avant de la supprimer et de la recréer (liste des tables concernées dans l'assistant base).
+
+**Retour arrière à la fin** : *Back* depuis l'écran des résultats revient au nommage, qui est revérifié : les tables qu'on vient de restaurer existent (créées par FastRestore) et demandent *Overwrite* pour être refaites.
+
+En-tête des fenêtres : logo arpe.io (masque du logo peint à la couleur du texte du thème), lien vers https://arpe.io.
+
+La structure vient du catalogue du backup : colonnes stockées avec leur type, colonnes calculées non persistées avec leur définition **du backup** (donc aussi pour une table droppée). La version lue par le driver est comparée au point choisi avant tout chargement.
+
+**Driver** : FastTransfer 1.1 embarque ArpeMSBackup 0.3.1, sans catalogue. Option *ArpeMSBackup driver (catalog)* : le driver 0.4.0+ que le moteur charge pour lister les tables ; le transfert reste fait par FastTransfer avec son driver.
 
 ### 3.3 Règles bloquantes
 
@@ -164,8 +181,22 @@ Validé sur le msdb réel de l'instance de développement (test `MsdbIntegration
 | Aucun point restaurable | rien (jour non sélectionnable) |
 
 - Sous le calendrier, une **frise horaire** de la journée sélectionnée montre tous ses points (● diff, ■ full, gris = non restaurable avec la raison en infobulle) ; le plus récent restaurable est présélectionné.
-- Le calendrier est le `System.Windows.Controls.Calendar` WPF, avec un style `CalendarDayButton` (marqueur ellipse / rectangle) aux couleurs du thème SSMS.
-- **Repli** : si le stylage du calendrier pose problème dans SSMS (thèmes, DPI), on le remplace par une **frise chronologique** de tous les backups (zoom jour / semaine / mois), avec les mêmes symboles.
+- Le calendrier est un **contrôle maison** (`RestoreCalendarControl`, grille du mois dessinée en code) : le `Calendar` WPF ne se laisse pas adapter au thème sombre. Couleurs du thème SSMS, marqueur vert, jours non restaurables atténués et non cliquables, infobulle listant les points du jour, premier jour de la semaine et noms des jours selon la culture.
+- **Repli** prévu si besoin : une **frise chronologique** de tous les backups (zoom jour / semaine / mois), avec les mêmes symboles.
+
+### 4.4 Première lecture d'un backup : progression et annulation
+
+La première lecture d'un backup par le driver l'**indexe** (lecture complète d'un backup compressé : des minutes sur des dizaines de Go), les suivantes ouvrent l'index enregistré en quelques millisecondes.
+
+- Le moteur ouvre d'abord le backup par l'**ABI C d'ADBC** (`AdbcDriverInit`, `DatabaseNew`, `DatabaseSetOption`, `DatabaseInit` sur un thread) et interroge toutes les 500 ms `DatabaseGetOption("adbc.arpemsbackup.progress")` (ArpeMSBackup 0.4.0, conçu pour être lu pendant `DatabaseInit`) ; l'API C# ne le permet pas, `Open` créant et initialisant la base d'un bloc. Chaque relevé part sur stderr (`progress {json}`) ; la session normale s'ouvre ensuite sur l'index enregistré.
+- L'assistant affiche le texte de l'opération tout de suite, puis **après 5 s** une barre de progression (octets indexés / total, fichier n de N, temps restant estimé) et un bouton **Cancel**.
+- *Cancel* arrête le moteur : le driver écrit son index dans un fichier temporaire, rien de partiel ne reste (vérifié en tuant le moteur en pleine indexation) ; l'assistant revient à l'étape précédente et la lecture suivante recommence l'indexation.
+
+### 4.5 Thème et robustesse de l'interface
+
+- Couleurs : uniquement des clés de thème VS (`EnvironmentColors`, `CommonControlsColors`, `VsBrushes`) en `DynamicResource` (`Theme.xaml`) : clair, sombre et bleu suivent SSMS. Le bouton principal utilise `ButtonDefault` (bleu).
+- Fenêtres WPF `Window` (et non `DialogWindow`, qui exige les services du shell VS) : non modales, propriétaire = fenêtre principale de SSMS.
+- Une erreur WPF sur le thread d'interface fait tomber SSMS. Garde-fous : `XamlBindingTests` (toute liaison bidirectionnelle par défaut déclare son `Mode`), `ThemeKeyTests` (chaque clé de thème existe dans `Microsoft.VisualStudio.Shell.15.0`), et le **test de fumée** `scripts/ui-smoke.ps1` : ouvre les deux assistants hors de SSMS avec un backend simulé, parcourt toutes les étapes (sélection, en-têtes, écrasement, parallélisme, échec d'une table), échoue sur toute exception et enregistre une capture de chaque étape en palette claire et sombre.
 
 ---
 
@@ -433,7 +464,7 @@ CI GitHub Actions (`.github/workflows/ci.yml`) : un seul job `windows-latest`, s
 | **J0 – Prototype de faisabilité** | VSIX SSMS 22 : entrée de menu sur les nœuds Table et Base, lecture de la connexion du nœud, fenêtre WPF thémée ; même chose sous SSMS 21 | — |
 | **J1 – UC1 minimal** | msdb + calendrier/frise, table existante, structure depuis le backup, heap, cible même base, Windows, exécution FastTransfer, barre indéterminée. Options : emplacement de FastTransfer et de la licence, FastTransfer non signé autorisé (builds de développement), éditeur attendu. Un nœud *base* affiche pour l'instant un message (UC2 attend D1) | — |
 | **J2 – Options** | index cluster d'origine (table vivante), compression, columnstore, autre base / instance, script généré, suffixes à jetons | — |
-| **J3 – UC2** | liste des tables + statistiques, tables droppées, sélection multiple | D1 |
+| **J3 – UC2** | liste des tables + statistiques, tables droppées, sélection multiple, nommage en tableau avec écrasement, restaurations en parallèle — **livré** (driver 0.4.0) | D1 ✔ |
 | **J4 – Fiabilité** | backup set précis, progression réelle, authentification SQL, dossiers séparés, contrôle de licence | D3, D4, D5, D6, D7, D8 |
 | **J5 – Structure complète** | index / compression / collation des tables droppées depuis le backup | D2 |
 | **J6 – Publication** | signature, galerie, flux de mise à jour | — |

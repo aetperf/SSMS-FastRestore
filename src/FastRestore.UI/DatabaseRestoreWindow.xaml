@@ -1,0 +1,393 @@
+<Window x:Class="FastRestore.UI.DatabaseRestoreWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
+    xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
+    xmlns:local="clr-namespace:FastRestore.UI"
+    Title="{Binding Title}"
+    Width="1320" Height="820" MinWidth="900" MinHeight="600"
+    WindowStartupLocation="CenterOwner"
+    ShowInTaskbar="False"
+    Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
+    Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}">
+
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/FastRestore.UI;component/Theme.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <local:StepVisibilityConverter x:Key="StepVisible" />
+      <local:VisibleWhenConverter x:Key="VisibleWhen" />
+      <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource FR.Muted}">
+        <Setter Property="FontSize" Value="11" />
+      </Style>
+      <Style x:Key="Value" TargetType="TextBlock">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+      </Style>
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <DockPanel Margin="14">
+    <!-- Title, the arpe.io logo at the top right -->
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+    <local:ArpeLogo DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,0,0,0" />
+    <StackPanel>
+      <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding Source}" ToolTip="{Binding Source}" TextTrimming="CharacterEllipsis" Style="{StaticResource FR.Muted}" Margin="0,2,0,0" />
+      <Border Visibility="{Binding RemoteWarning, Converter={StaticResource VisibleWhen}}" Padding="10" Margin="0,8,0,0" BorderThickness="1"
+              Background="{DynamicResource {x:Static vsshell:VsBrushes.InfoBackgroundKey}}"
+              BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.ActiveBorderKey}}">
+        <TextBlock Text="{Binding RemoteWarning}" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static vsshell:VsBrushes.InfoTextKey}}" />
+      </Border>
+    </StackPanel>
+    </DockPanel>
+
+    <!-- Footer -->
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="False">
+      <!-- The error: selectable, copyable; Options... when the options fix it. -->
+      <DockPanel DockPanel.Dock="Left" MaxWidth="820" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
+        <Button DockPanel.Dock="Right" Content="Options..." Command="{Binding OpenOptionsCommand}" Margin="6,0,0,0" VerticalAlignment="Top"
+                Visibility="{Binding NeedsOptions, Converter={StaticResource VisibleWhen}}" Style="{StaticResource FR.Button}" />
+        <Button DockPanel.Dock="Right" Content="Copy" Command="{Binding CopyErrorCommand}" Margin="6,0,0,0" VerticalAlignment="Top" ToolTip="Copy the message" Style="{StaticResource FR.Button}" />
+        <TextBox Text="{Binding Error, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" TextWrapping="Wrap"
+                 MaxHeight="90" VerticalScrollBarVisibility="Auto" Foreground="{StaticResource FR.Failed}" VerticalAlignment="Center" />
+      </DockPanel>
+      <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="{Binding NextText}" Command="{Binding NextCommand}" MinWidth="110" Margin="8,0,0,0"
+              Visibility="{Binding ShowNext, Converter={StaticResource VisibleWhen}}" Style="{StaticResource FR.AccentButton}" />
+      <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="&lt; Back" Command="{Binding BackCommand}" MinWidth="90" Style="{StaticResource FR.Button}" />
+    </DockPanel>
+
+    <Grid>
+      <!-- Setup -->
+      <StackPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Setup}" Margin="0,20,0,0">
+        <TextBlock Text="{Binding SetupProblem}" TextWrapping="Wrap" FontSize="13" />
+        <TextBlock Margin="0,16,0,0" TextWrapping="Wrap">
+          <Run Text="FastRestore uses FastTransfer (commercial, licensed separately):" />
+          <Hyperlink Command="{Binding OpenTrialCommand}"><Run Text="get a FastTransfer trial" /></Hyperlink>
+        </TextBlock>
+        <Button Content="FastRestore options..." Command="{Binding OpenOptionsCommand}" HorizontalAlignment="Left" Margin="0,16,0,0" Style="{StaticResource FR.Button}" />
+      </StackPanel>
+
+      <!-- Restore point -->
+      <local:RestorePointPicker DataContext="{Binding Picker}"
+                                Visibility="{Binding DataContext.Step, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource StepVisible}, ConverterParameter=RestorePoint}" />
+
+      <!-- Tables of the backup -->
+      <Grid Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Tables}">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" MinHeight="120" />
+          <RowDefinition Height="5" />
+          <RowDefinition Height="200" MinHeight="80" />
+        </Grid.RowDefinitions>
+
+        <!-- Header card -->
+        <Border Style="{StaticResource FR.Card}" Margin="0,0,0,10">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="340" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+              <StackPanel Orientation="Horizontal">
+                <Border Width="40" Height="40" CornerRadius="6" Background="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultBrushKey}}" Margin="0,0,12,0">
+                  <TextBlock Text="DB" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                             Foreground="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultTextBrushKey}}" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding DatabaseName}" FontSize="18" FontWeight="SemiBold" Margin="0,0,10,0" />
+                    <Border Style="{StaticResource FR.Badge}">
+                      <TextBlock Text="{Binding BackupBadge}" Style="{StaticResource FR.BadgeText}" />
+                    </Border>
+                  </StackPanel>
+                  <TextBlock Text="{Binding BackupFiles}" ToolTip="{Binding BackupFilesTip}" Style="{StaticResource FR.Muted}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </StackPanel>
+              <UniformGrid Columns="4" Margin="52,10,0,0">
+                <StackPanel><TextBlock Text="Server" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupServer}" Style="{StaticResource Value}" /></StackPanel>
+                <StackPanel><TextBlock Text="SQL Server version" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupVersion}" Style="{StaticResource Value}" /></StackPanel>
+                <StackPanel><TextBlock Text="Backup type" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupType}" Style="{StaticResource Value}" /></StackPanel>
+                <StackPanel><TextBlock Text="Backup size" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupSize}" Style="{StaticResource Value}" /></StackPanel>
+                <StackPanel><TextBlock Text="Started" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupStarted}" Style="{StaticResource Value}" /></StackPanel>
+                <StackPanel><TextBlock Text="Finished" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupFinished}" Style="{StaticResource Value}" /></StackPanel>
+                <StackPanel><TextBlock Text="Compressed" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupCompressed}" Style="{StaticResource Value}" /></StackPanel>
+                <StackPanel><TextBlock Text="Copy-only" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupCopyOnly}" Style="{StaticResource Value}" /></StackPanel>
+              </UniformGrid>
+            </StackPanel>
+            <Border Grid.Column="1" Style="{StaticResource FR.Card}" Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" Padding="10,8">
+              <StackPanel>
+                <TextBlock Text="Database files in the backup" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <ItemsControl ItemsSource="{Binding DatabaseFiles}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                          <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Kind, Mode=OneWay}" FontSize="10" /></TextBlock>
+                          <TextBlock Text="{Binding Path}" ToolTip="{Binding Path}" Style="{StaticResource FR.Muted}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                          <TextBlock Text="{Binding Size}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                          <TextBlock Text="{Binding InBackup}" Style="{StaticResource FR.Muted}" FontSize="10" HorizontalAlignment="Right" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+
+        <!-- Warning about the tables listed (statistics missing...): selectable, copyable. -->
+        <DockPanel Grid.Row="1" Margin="0,0,0,6" Visibility="{Binding TablesWarning, Converter={StaticResource VisibleWhen}}">
+          <Button DockPanel.Dock="Right" Content="Copy" Command="{Binding CopyWarningCommand}" Margin="6,0,0,0" Style="{StaticResource FR.Button}" />
+          <TextBox Text="{Binding TablesWarning, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" TextWrapping="Wrap"
+                   Foreground="{StaticResource FR.Warning}" VerticalAlignment="Center" />
+        </DockPanel>
+
+        <!-- Toolbar -->
+        <DockPanel Grid.Row="2" Margin="0,0,0,6" LastChildFill="False">
+          <Grid DockPanel.Dock="Left" Width="260">
+            <TextBox Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FR.TextBox}" />
+            <TextBlock Text="Search tables..." Margin="7,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Style="{StaticResource FR.Muted}"
+                       Visibility="{Binding Search, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+          </Grid>
+          <Border DockPanel.Dock="Left" Style="{StaticResource FR.Badge}" Margin="10,0,8,0">
+            <TextBlock Text="{Binding PickedBadge}" Style="{StaticResource FR.BadgeText}" />
+          </Border>
+          <TextBlock DockPanel.Dock="Left" Text="{Binding PickedTotals}" Style="{StaticResource FR.Muted}" VerticalAlignment="Center" />
+          <Button DockPanel.Dock="Right" Content="Restore to Database..." Command="{Binding RestoreCommand}" Margin="6,0,0,0" Style="{StaticResource FR.AccentButton}" />
+          <Button DockPanel.Dock="Right" Content="Select none" Command="{Binding SelectNoneCommand}" Margin="6,0,0,0" Style="{StaticResource FR.Button}" />
+          <Button DockPanel.Dock="Right" Content="Select visible" Command="{Binding SelectVisibleCommand}" Style="{StaticResource FR.Button}" />
+        </DockPanel>
+
+        <!-- Tables -->
+        <DataGrid Grid.Row="3" ItemsSource="{Binding TablesView}" SelectedItem="{Binding SelectedTable, Mode=TwoWay}" IsReadOnly="True" Style="{StaticResource FR.Grid}">
+          <DataGrid.Columns>
+            <DataGridTemplateColumn Width="34" CanUserSort="False">
+              <DataGridTemplateColumn.HeaderTemplate>
+                <DataTemplate>
+                  <CheckBox ToolTip="Pick every visible table / none"
+                            IsChecked="{Binding DataContext.AllVisiblePicked, Mode=OneWay, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                            Command="{Binding DataContext.TogglePickAllCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.HeaderTemplate>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <CheckBox IsChecked="{Binding IsPicked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanRestore}"
+                            HorizontalAlignment="Left" VerticalAlignment="Center" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Schema" Binding="{Binding Schema, Mode=OneWay}" Width="110" ElementStyle="{StaticResource FR.TextCell}" />
+            <DataGridTemplateColumn Header="Table" Width="2*" SortMemberPath="Name">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Name}" />
+                    <TextBlock Text="  ⚠" Foreground="{StaticResource FR.Warning}" ToolTip="{Binding Problem}"
+                               Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" />
+                  </StackPanel>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Rows" Binding="{Binding RowsText, Mode=OneWay}" SortMemberPath="Rows" Width="100" ElementStyle="{StaticResource FR.RightCell}" />
+            <DataGridTextColumn Header="Reserved" Binding="{Binding Reserved, Mode=OneWay}" SortMemberPath="Table.ReservedPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" />
+            <DataGridTextColumn Header="Data" Binding="{Binding Data, Mode=OneWay}" SortMemberPath="Table.DataPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" />
+            <DataGridTextColumn Header="Index" Binding="{Binding Index, Mode=OneWay}" SortMemberPath="Table.IndexPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" />
+            <DataGridTextColumn Header="Unused" Binding="{Binding Unused, Mode=OneWay}" SortMemberPath="Table.UnusedPages" Width="85" ElementStyle="{StaticResource FR.RightCell}" />
+            <DataGridTextColumn Header="Created" Binding="{Binding Created, Mode=OneWay}" SortMemberPath="Table.CreateDate" Width="130" ElementStyle="{StaticResource FR.TextCell}" />
+            <DataGridTextColumn Header="Modified" Binding="{Binding Modified, Mode=OneWay}" SortMemberPath="Table.ModifyDate" Width="130" ElementStyle="{StaticResource FR.TextCell}" />
+          </DataGrid.Columns>
+        </DataGrid>
+
+        <GridSplitter Grid.Row="4" HorizontalAlignment="Stretch" Background="Transparent" />
+
+        <!-- Details of the selected table -->
+        <Border Grid.Row="5" Style="{StaticResource FR.Card}" Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" Padding="10,6">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="{Binding SelectedTable.Details}" ToolTip="{Binding SelectedTable.Details}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Margin="0,0,0,2" />
+            <TextBlock DockPanel.Dock="Top" Text="{Binding SelectedTable.Problem}" Foreground="{StaticResource FR.Warning}" TextWrapping="Wrap"
+                       Visibility="{Binding SelectedTable.Problem, Converter={StaticResource VisibleWhen}}" />
+            <DataGrid ItemsSource="{Binding SelectedTable.Columns}" IsReadOnly="True" Style="{StaticResource FR.Grid}" RowHeight="20" BorderThickness="0">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Column" Binding="{Binding Name, Mode=OneWay}" Width="2*" ElementStyle="{StaticResource FR.TextCell}" />
+                <DataGridTextColumn Header="Type" Binding="{Binding Type, Mode=OneWay}" Width="2*" ElementStyle="{StaticResource FR.TextCell}" />
+                <DataGridTextColumn Header="Null" Binding="{Binding Null, Mode=OneWay}" Width="80" ElementStyle="{StaticResource FR.TextCell}" />
+                <DataGridTextColumn Header="" Binding="{Binding Notes, Mode=OneWay}" Width="4*" ElementStyle="{StaticResource FR.TextCell}" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <!-- Target names -->
+      <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Targets}">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+          <local:TargetSelector DataContext="{Binding Target}" Margin="0,0,0,8" />
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="Schema" VerticalAlignment="Center" Width="70" />
+            <ComboBox ItemsSource="{Binding DefaultSchemaChoices}" SelectedItem="{Binding DefaultSchema, Mode=TwoWay}" Width="230"
+                      ToolTip="The schema of every restored table; each one can still be changed in the grid."
+                      Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
+            <TextBlock Text="Suffix" VerticalAlignment="Center" Margin="24,0,8,0" />
+            <TextBox Text="{Binding Suffix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="220" Style="{StaticResource FR.TextBox}" />
+            <TextBlock Text="Tables in parallel" VerticalAlignment="Center" Margin="24,0,8,0" />
+            <TextBox Text="{Binding ParallelText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="50" Style="{StaticResource FR.TextBox}" />
+            <TextBlock Text="(1 to 16)" VerticalAlignment="Center" Margin="6,0,0,0" Style="{StaticResource FR.Muted}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <TextBlock Text="Filegroup" VerticalAlignment="Center" Width="70" />
+            <ComboBox ItemsSource="{Binding Target.Filegroups}" SelectedItem="{Binding DefaultFilegroup, Mode=TwoWay}" Width="230"
+                      ToolTip="The filegroup of every restored table (and of its LOB data); each one can still be changed in the grid."
+                      Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
+            <TextBlock Text="Compression" VerticalAlignment="Center" Margin="24,0,8,0" />
+            <ComboBox ItemsSource="{Binding CompressionChoices}" SelectedItem="{Binding DefaultCompression, Mode=TwoWay}" Width="150"
+                      ToolTip="None, ROW, PAGE, or Columnstore: a clustered columnstore index i0 created with the table, before the load (PAGE for a table whose column types do not allow it)."
+                      Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
+            <TextBlock Text="Batch size" VerticalAlignment="Center" Margin="24,0,8,0" />
+            <TextBox Text="{Binding DefaultBatchSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="100" TextAlignment="Right" Style="{StaticResource FR.TextBox}"
+                     ToolTip="Rows per INSERT BULK sub-batch of the target driver (FastTransfer's --batchsize has no effect on adbc_mssql), 1 to 100,000,000; each table can still be changed in the grid. Columnstore: 102,400 or more for compressed rowgroups." />
+            <TextBlock Text="rows" VerticalAlignment="Center" Margin="6,0,0,0" Style="{StaticResource FR.Muted}" />
+          </StackPanel>
+          <TextBlock Text="Tokens: {yyyyMMdd}, {HHmm}, {yyyyMMdd_HHmm}, replaced by the date of the backup restored; the suffix may be empty in another database. Only a table restored earlier by FastRestore can be overwritten."
+                     Style="{StaticResource FR.Muted}" Margin="0,6,0,0" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SuffixProblem}" Foreground="{StaticResource FR.Failed}" Visibility="{Binding SuffixProblem, Converter={StaticResource VisibleWhen}}" Margin="0,4,0,0" />
+          <TextBlock Text="{Binding TargetsSummary}" FontWeight="SemiBold" Margin="0,8,0,0" />
+        </StackPanel>
+        <DataGrid ItemsSource="{Binding Targets}" IsReadOnly="True" Style="{StaticResource FR.Grid}">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Source schema" Binding="{Binding Schema, Mode=OneWay}" Width="110" ElementStyle="{StaticResource FR.TextCell}" />
+            <DataGridTextColumn Header="Table" Binding="{Binding Name, Mode=OneWay}" Width="2*" ElementStyle="{StaticResource FR.TextCell}" />
+            <DataGridTextColumn Header="Rows" Binding="{Binding RowsText, Mode=OneWay}" SortMemberPath="Rows" Width="100" ElementStyle="{StaticResource FR.RightCell}" />
+            <DataGridTemplateColumn Header="Target schema" Width="150" SortMemberPath="TargetSchema">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <ComboBox ItemsSource="{Binding DataContext.Target.Schemas, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                            SelectedItem="{Binding TargetSchema, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,1"
+                            Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Filegroup" Width="150" SortMemberPath="Filegroup">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <ComboBox ItemsSource="{Binding DataContext.Target.Filegroups, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                            SelectedItem="{Binding Filegroup, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,1"
+                            Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Compression" Width="120" SortMemberPath="Compression">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <ComboBox ItemsSource="{Binding DataContext.CompressionChoices, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                            SelectedItem="{Binding Compression, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,1"
+                            ToolTip="{Binding ColumnstoreProblem}"
+                            Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Batch size" Width="100" SortMemberPath="BatchSize">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <TextBox Text="{Binding BatchSizeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextAlignment="Right" Margin="0,1" Padding="2,1"
+                           Style="{StaticResource FR.TextBox}" ToolTip="Rows per INSERT BULK sub-batch, 1 to 100,000,000" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTextColumn Header="Restored table" Binding="{Binding TargetName, Mode=OneWay}" Width="3*" ElementStyle="{StaticResource FR.TextCell}" />
+            <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="4*" ElementStyle="{StaticResource FR.TextCell}" />
+            <DataGridTemplateColumn Width="100" CanUserSort="False">
+              <DataGridTemplateColumn.HeaderTemplate>
+                <DataTemplate>
+                  <CheckBox Content="Overwrite" ToolTip="Overwrite every table restored earlier by FastRestore / none"
+                            IsChecked="{Binding DataContext.AllOverwrite, Mode=OneWay, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                            Command="{Binding DataContext.ToggleOverwriteAllCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                            Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.HeaderTemplate>
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <CheckBox IsChecked="{Binding Overwrite, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanOverwrite}"
+                            HorizontalAlignment="Left" VerticalAlignment="Center" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+
+      <!-- Run -->
+      <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Run}">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+          <Button DockPanel.Dock="Right" Content="Cancel all" Command="{Binding CancelRunCommand}" Margin="10,0,0,0" Style="{StaticResource FR.Button}" />
+          <StackPanel>
+            <TextBlock Text="{Binding RunSummary}" FontWeight="SemiBold" Margin="0,0,0,4" />
+            <ProgressBar Height="8" Maximum="{Binding Runs.Count, Mode=OneWay}" Value="{Binding RunsDone, Mode=OneWay}" />
+          </StackPanel>
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <ItemsControl ItemsSource="{Binding Runs}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border BorderThickness="0,0,0,1" Padding="0,6" BorderBrush="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}">
+                  <StackPanel>
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <ProgressBar x:Name="Bar" Grid.Column="1" Height="8" Margin="10,0" Maximum="100"
+                                   IsIndeterminate="{Binding IsRunning, Mode=OneWay}" Value="{Binding Progress, Mode=OneWay}" />
+                      <TextBlock Grid.Column="2" Text="{Binding Status}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" />
+                      <ToggleButton Grid.Column="3" Content="Log" IsChecked="{Binding IsLogOpen, Mode=TwoWay}" Padding="10,2" Margin="8,0,0,0" Style="{StaticResource FR.Toggle}" />
+                    </Grid>
+                    <TextBox Text="{Binding Log, Mode=OneWay}" Style="{StaticResource FR.LogBox}" MaxHeight="220" Margin="0,6,0,0"
+                             Visibility="{Binding IsLogOpen, Converter={StaticResource VisibleWhen}}" TextChanged="OnLogChanged" />
+                  </StackPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                    <Setter TargetName="Bar" Property="Foreground" Value="{StaticResource FR.Failed}" />
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding State}" Value="Done">
+                    <Setter TargetName="Bar" Property="Foreground" Value="{StaticResource FR.Restorable}" />
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+
+      <!-- Busy: the text at once; after 5 s a progress bar (the first read of a backup indexes it) and Cancel. -->
+      <Border Visibility="{Binding Busy.IsActive, Converter={StaticResource VisibleWhen}}" VerticalAlignment="Bottom" Padding="12" BorderThickness="1"
+              Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
+              BorderBrush="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}">
+        <StackPanel>
+          <TextBlock Text="{Binding Busy.Text}" TextWrapping="Wrap" />
+          <DockPanel Margin="0,8,0,0" Visibility="{Binding Busy.ShowProgress, Converter={StaticResource VisibleWhen}}">
+            <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding Busy.CancelCommand}" MinWidth="90" Margin="12,0,0,0" Style="{StaticResource FR.Button}" />
+            <StackPanel VerticalAlignment="Center">
+              <ProgressBar Height="8" Maximum="100" Value="{Binding Busy.Percent, Mode=OneWay}" IsIndeterminate="{Binding Busy.IsIndeterminate, Mode=OneWay}" />
+              <TextBlock Text="{Binding Busy.Detail}" Margin="0,4,0,0" Style="{StaticResource FR.Muted}" TextWrapping="Wrap" />
+            </StackPanel>
+          </DockPanel>
+        </StackPanel>
+      </Border>    </Grid>
+  </DockPanel>
+</Window>

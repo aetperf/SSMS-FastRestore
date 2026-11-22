@@ -13,6 +13,7 @@ using FastRestore.Core;
 using FastRestore.Core.Backups;
 using FastRestore.Core.Engine;
 using FastRestore.Core.FastTransfer;
+using FastRestore.Core.Restore;
 using FastRestore.Core.Sql;
 
 namespace FastRestore.UI;
@@ -88,14 +89,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
 
     private WizardStep _step;
     private string? _remoteWarning;
-    private bool _isBusy;
-    private string? _busyText;
     private string? _error;
-    private IReadOnlyList<RestorePoint> _points = Array.Empty<RestorePoint>();
-    private IReadOnlyDictionary<DateTime, RestoreDay> _days = new Dictionary<DateTime, RestoreDay>();
-    private DateTime? _selectedDate;
-    private DateTime _displayDate = DateTime.Today;
-    private PointItem? _selectedPoint;
     private string _targetSchema;
     private string _suffix = RestoreNaming.DefaultSuffix;
     private string? _targetName;
@@ -119,14 +113,47 @@ public sealed class RestoreWizardViewModel : ObservableObject
         _backend = backend;
         _node = node;
         _targetSchema = node.Schema ?? "dbo";
+        Target = new TargetSelectorViewModel(backend, _lifetime.Token);
+        Target.Changed += (_, _) => UpdateTargetName();
+        Target.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TargetSelectorViewModel.IsLoading)) RaiseNavigation();
+        };
+        Target.Changed += (_, _) =>
+        {
+            if (!Target.HasFilegroup(Filegroup)) Filegroup = TableStorage.DefaultFilegroup;
+        };
         BackCommand = new RelayCommand(Back, () => CanGoBack);
         NextCommand = new RelayCommand(() => _ = NextAsync(), () => CanGoNext);
         CancelRunCommand = new RelayCommand(() => _run?.Cancel(), () => IsRunning);
         OpenTrialCommand = new RelayCommand(() => Open(FastTransferInstallation.TrialUrl));
         OpenOptionsCommand = new RelayCommand(() => _backend.OpenOptions());
+        CopyErrorCommand = new RelayCommand(() =>
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(Error)) Clipboard.SetText(Error);
+            }
+            catch (Exception)
+            {
+                // The clipboard can be held by another program: the text stays selectable.
+            }
+        }, () => !string.IsNullOrEmpty(Error));
         CopyScriptCommand = new RelayCommand(CopyScript, () => Ddl is not null && Command is not null);
         OpenLogCommand = new RelayCommand(() => { if (_logFile is not null) Open(_logFile); }, () => _logFile is not null && File.Exists(_logFile));
-        DayPoints = new ObservableCollection<PointItem>();
+        Busy.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(BusyViewModel.IsActive)) return;
+            Raise(nameof(IsBusy));
+            RaiseNavigation();
+        };
+        Picker.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(RestorePointPickerViewModel.SelectedPoint)) return;
+            Raise(nameof(SelectedPoint));
+            RaiseNavigation();
+            UpdateTargetName();
+        };
     }
 
     public event EventHandler? CloseRequested;
@@ -144,6 +171,11 @@ public sealed class RestoreWizardViewModel : ObservableObject
     public RelayCommand CopyScriptCommand { get; }
 
     public RelayCommand OpenLogCommand { get; }
+
+    public RelayCommand CopyErrorCommand { get; }
+
+    /// <summary>The table wizard has no error fixed in the options yet; for the shared footer.</summary>
+    public bool NeedsOptions => false;
 
     public string Title => _node.Kind == NodeKind.Table ? $"Restore {_node.Schema}.{_node.Table} from backup" : $"Restore tables of {_node.Database} from backup";
 
@@ -164,89 +196,103 @@ public sealed class RestoreWizardViewModel : ObservableObject
 
     public string? RemoteWarning { get => _remoteWarning; private set => Set(ref _remoteWarning, value); }
 
-    public bool IsBusy { get => _isBusy; private set { if (Set(ref _isBusy, value)) RaiseNavigation(); } }
+    /// <summary>The long operation in progress: text, then progress bar and Cancel after 5 s.</summary>
+    public BusyViewModel Busy { get; } = new();
 
-    public string? BusyText { get => _busyText; private set => Set(ref _busyText, value); }
+    public bool IsBusy => Busy.IsActive;
 
     public string? Error { get => _error; private set => Set(ref _error, value); }
 
     // ---- Restore point ----
 
-    public IReadOnlyDictionary<DateTime, RestoreDay> Days { get => _days; private set => Set(ref _days, value); }
+    public RestorePointPickerViewModel Picker { get; } = new();
 
-    public DateTime DisplayDate { get => _displayDate; set => Set(ref _displayDate, value); }
-
-    public DateTime? FirstDay => Days.Count == 0 ? null : Days.Keys.Min();
-
-    public DateTime? LastDay => Days.Count == 0 ? null : Days.Keys.Max();
-
-    public string PointsSummary
-    {
-        get
-        {
-            int restorable = _points.Count(p => p.IsRestorable);
-            if (_points.Count == 0) return "No full or differential backup of this database in msdb.";
-            return $"{restorable} restorable point(s) out of {_points.Count} backup(s) in msdb. ■ full, ● differential.";
-        }
-    }
-
-    /// <summary>The days without a restorable point, blacked out in the calendar.</summary>
-    public IEnumerable<DateTime> UnrestorableDays
-    {
-        get
-        {
-            if (FirstDay is not DateTime first || LastDay is not DateTime last) yield break;
-            for (DateTime d = first; d <= last; d = d.AddDays(1))
-            {
-                if (!Days.TryGetValue(d, out var day) || day.Mark == DayMark.None) yield return d;
-            }
-        }
-    }
-
-    public DateTime? SelectedDate
-    {
-        get => _selectedDate;
-        set
-        {
-            if (!Set(ref _selectedDate, value)) return;
-            DayPoints.Clear();
-            RestoreDay? day = value is DateTime d && Days.TryGetValue(d.Date, out var found) ? found : null;
-            if (day is not null)
-            {
-                foreach (RestorePoint p in day.Points) DayPoints.Add(new PointItem(p));
-            }
-
-            SelectedPoint = day?.Latest is null ? null : DayPoints.FirstOrDefault(i => i.Point == day.Latest);
-        }
-    }
-
-    public ObservableCollection<PointItem> DayPoints { get; }
-
-    public PointItem? SelectedPoint
-    {
-        get => _selectedPoint;
-        set
-        {
-            if (Set(ref _selectedPoint, value))
-            {
-                RaiseNavigation();
-                UpdateTargetName();
-            }
-        }
-    }
+    public PointItem? SelectedPoint => Picker.SelectedPoint;
 
     // ---- Target ----
 
-    public string TargetServer => _backend.TargetServer;
+    /// <summary>The instance and database restored into (the source's by default).</summary>
+    public TargetSelectorViewModel Target { get; }
 
-    public string TargetDatabase => _backend.TargetDatabase;
+    private RestoreTarget? _destination;
+    private TargetState _nameState;
+    private bool _overwrite;
+    private string _filegroup = TableStorage.DefaultFilegroup;
+    private string _compression = TableStorage.CompressionChoices[0];
+    private TableCompression _effectiveCompression;
+    private string? _storageNote;
+    private string? _createSql;
+    private string _batchSizeText = BulkBatch.Format(BulkBatch.Default);
+
+    /// <summary>Rows per INSERT BULK sub-batch of the target driver (FastTransfer's --batchsize has no effect on adbc_mssql); 1,000,000 by default.</summary>
+    public string BatchSizeText
+    {
+        get => _batchSizeText;
+        set
+        {
+            if (value is null || !Set(ref _batchSizeText, value)) return;
+            Raise(nameof(BatchSizeProblem));
+            RaiseNavigation();
+        }
+    }
+
+    public string? BatchSizeProblem
+    {
+        get
+        {
+            BulkBatch.Parse(BatchSizeText, out string? problem);
+            return problem;
+        }
+    }
+
+    /// <summary>The target name exists and was restored earlier by FastRestore: it may be overwritten.</summary>
+    public bool CanOverwrite => _nameState == TargetState.ExistsFromFastRestore;
+
+    /// <summary>Drop and recreate the table restored earlier (confirmed again before the restore).</summary>
+    public bool Overwrite
+    {
+        get => _overwrite;
+        set
+        {
+            if (value && !CanOverwrite) value = false;
+            if (!Set(ref _overwrite, value)) return;
+            ShowNameState();
+        }
+    }
+
+    public IReadOnlyList<string> CompressionChoices => TableStorage.CompressionChoices;
+
+    /// <summary>The filegroup of the restored table: the default one, or one of the target database.</summary>
+    public string Filegroup
+    {
+        get => _filegroup;
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(value)) Set(ref _filegroup, value);
+        }
+    }
+
+    /// <summary>None, ROW, PAGE or Columnstore (clustered columnstore index i0, created with the table, before the load).</summary>
+    public string Compression
+    {
+        get => _compression;
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(value)) Set(ref _compression, value);
+        }
+    }
+
+    /// <summary>Asks the user to confirm (overwriting the table); set by the window. Null: yes.</summary>
+    public Func<string, bool>? Confirm { get; set; }
 
     public string TargetSchema
     {
         get => _targetSchema;
         set
         {
-            if (Set(ref _targetSchema, value?.Trim() ?? string.Empty)) UpdateTargetName();
+            // A combo box reloading its schemas pushes null for a moment: the schema chosen stays.
+            if (string.IsNullOrWhiteSpace(value)) return;
+            if (Set(ref _targetSchema, value!.Trim())) UpdateTargetName();
         }
     }
 
@@ -275,9 +321,17 @@ public sealed class RestoreWizardViewModel : ObservableObject
 
     public string? Command { get => _command; private set => Set(ref _command, value); }
 
+    public string? StorageText =>
+        $"Storage: {(Filegroup == TableStorage.DefaultFilegroup ? "default filegroup" : "filegroup " + Filegroup)}, compression {TableStorage.Display(_effectiveCompression)}" +
+        (_effectiveCompression == TableCompression.Columnstore ? " (clustered columnstore index i0, created with the table, before the load)" : string.Empty) +
+        (_storageNote is null ? string.Empty : ". ⚠ " + _storageNote) +
+        (BulkBatch.Parse(BatchSizeText, out _) is int rows ? $". Batches of {BulkBatch.Format(rows)} rows" +
+            (_effectiveCompression == TableCompression.Columnstore && rows < BulkBatch.ColumnstoreCompressedMinimum
+                ? $" ⚠ below {BulkBatch.Format(BulkBatch.ColumnstoreCompressedMinimum)} the rows go to the delta store" : string.Empty) : string.Empty) + ".";
+
     public string? SummaryText =>
         SelectedPoint is null || TargetName is null ? null :
-        $"{SelectedPoint.Kind} backup of {SelectedPoint.Point.FinishDate:yyyy-MM-dd HH:mm:ss} → [{TargetSchema}].[{TargetName}] in {TargetDatabase}" +
+        $"{SelectedPoint.Kind} backup of {SelectedPoint.Point.FinishDate:yyyy-MM-dd HH:mm:ss} → [{TargetSchema}].[{TargetName}] in {Target.Target}" +
         (_liveRows is long rows ? $" (live table: {rows:N0} rows, method {(rows >= FastTransferCommand.ParallelThreshold ? "Physical" : "None")})" : string.Empty);
 
     // ---- Run ----
@@ -292,13 +346,14 @@ public sealed class RestoreWizardViewModel : ObservableObject
 
     // ---- Navigation ----
 
-    public bool CanGoBack => !IsBusy && !IsRunning && !Finished && Step is WizardStep.Target or WizardStep.Summary;
+    /// <summary>Back works at the end too: from the result to the target name, checked again.</summary>
+    public bool CanGoBack => !IsBusy && !IsRunning && (Step is WizardStep.Target or WizardStep.Summary || (Step == WizardStep.Run && Finished));
 
     public bool CanGoNext => !IsBusy && !IsRunning && Step switch
     {
         WizardStep.Setup => false,
         WizardStep.RestorePoint => SelectedPoint?.IsRestorable == true,
-        WizardStep.Target => NameIsFree && TargetName is not null,
+        WizardStep.Target => NameIsFree && TargetName is not null && Target.Target is not null && !Target.IsLoading && BatchSizeProblem is null,
         WizardStep.Summary => Schema?.Ok == true && Ddl is not null && Command is not null,
         WizardStep.Run => Finished,
         _ => false,
@@ -322,20 +377,9 @@ public sealed class RestoreWizardViewModel : ObservableObject
         }
 
         Step = WizardStep.RestorePoint;
-        await RunBusyAsync("Reading the backup history and checking the files...", async ct =>
+        await RunBusyAsync("Reading the backup history and checking the files...", async (ct, _) =>
         {
-            _points = await _backend.LoadRestorePointsAsync(ct);
-            Days = RestoreCalendar.ByDay(_points);
-            Raise(nameof(FirstDay));
-            Raise(nameof(LastDay));
-            Raise(nameof(UnrestorableDays));
-            Raise(nameof(PointsSummary));
-            RestorePoint? latest = RestoreCalendar.MostRecent(_points);
-            if (latest is not null)
-            {
-                DisplayDate = latest.FinishDate.Date;
-                SelectedDate = latest.FinishDate.Date;
-            }
+            Picker.Load(await _backend.LoadRestorePointsAsync(ct));
         });
     }
 
@@ -367,8 +411,19 @@ public sealed class RestoreWizardViewModel : ObservableObject
         {
             WizardStep.Target => WizardStep.RestorePoint,
             WizardStep.Summary => WizardStep.Target,
+            WizardStep.Run => WizardStep.Target,
             _ => Step,
         };
+
+        // From the result: the table just restored now exists; the name is checked again.
+        if (Step == WizardStep.Target && Finished)
+        {
+            Finished = false;
+            RunStatus = null;
+            _log.Clear();
+            Raise(nameof(Log));
+            UpdateTargetName();
+        }
     }
 
     private async Task NextAsync()
@@ -378,13 +433,18 @@ public sealed class RestoreWizardViewModel : ObservableObject
         {
             case WizardStep.RestorePoint:
                 Step = WizardStep.Target;
-                UpdateTargetName();
+                if (Target.Target is null) await Target.InitializeAsync();
+                else UpdateTargetName();
                 break;
             case WizardStep.Target:
                 Step = WizardStep.Summary;
                 await PrepareSummaryAsync();
                 break;
             case WizardStep.Summary:
+                if (Overwrite && Confirm?.Invoke(
+                        $"[{_destination?.Database}].[{TargetSchema}].[{TargetName}], restored earlier by FastRestore, will be DROPPED and recreated.{Environment.NewLine}{Environment.NewLine}" +
+                        "Its current rows are lost. Continue?") == false)
+                    break;
                 Step = WizardStep.Run;
                 await RunAsync();
                 break;
@@ -405,14 +465,21 @@ public sealed class RestoreWizardViewModel : ObservableObject
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(TargetSchema))
+        if (Target.Target is not RestoreTarget target)
         {
             TargetName = null;
-            NameStatus = "✖ The schema is empty.";
+            NameStatus = Target.IsLoading ? "Connecting..." : "✖ Choose a database.";
             return;
         }
 
-        TargetName = RestoreNaming.TargetName(_node.Table, Suffix, SelectedPoint.Point.FinishDate, out string? problem);
+        if (string.IsNullOrWhiteSpace(TargetSchema) || (Target.Schemas.Count > 0 && !Target.HasSchema(TargetSchema)))
+        {
+            TargetName = null;
+            NameStatus = string.IsNullOrWhiteSpace(TargetSchema) ? "✖ The schema is empty." : $"✖ No schema [{TargetSchema}] in {target.Database}: choose another schema.";
+            return;
+        }
+
+        TargetName = RestoreNaming.TargetName(_node.Table, Suffix, SelectedPoint.Point.FinishDate, out string? problem, allowEmptySuffix: !Target.IsSource);
         if (TargetName is null)
         {
             NameStatus = "✖ " + problem;
@@ -421,18 +488,20 @@ public sealed class RestoreWizardViewModel : ObservableObject
 
         NameStatus = "Checking...";
         var check = _nameCheck = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _ = CheckNameAsync(TargetSchema, TargetName, check.Token);
+        _ = CheckNameAsync(target, TargetSchema, TargetName, check.Token);
     }
 
-    private async Task CheckNameAsync(string schema, string name, CancellationToken cancellationToken)
+    private async Task CheckNameAsync(RestoreTarget target, string schema, string name, CancellationToken cancellationToken)
     {
         try
         {
             await Task.Delay(300, cancellationToken);
-            bool exists = await _backend.ObjectExistsAsync(schema, name, cancellationToken);
+            IReadOnlyList<ExistingObject> existing = await _backend.ExistingObjectsAsync(target, cancellationToken);
             if (cancellationToken.IsCancellationRequested) return;
-            NameIsFree = !exists;
-            NameStatus = exists ? $"✖ [{schema}].[{name}] already exists: choose another suffix." : $"✔ [{schema}].[{name}] is free.";
+            _nameState = RestoreTargets.StateOf(schema, name, existing);
+            if (!CanOverwrite) Overwrite = false;
+            Raise(nameof(CanOverwrite));
+            ShowNameState();
         }
         catch (OperationCanceledException)
         {
@@ -443,6 +512,21 @@ public sealed class RestoreWizardViewModel : ObservableObject
         }
     }
 
+    /// <summary>The status of the target name; usable when free, or restored earlier by FastRestore and Overwrite ticked.</summary>
+    private void ShowNameState()
+    {
+        if (TargetName is null) return;
+        string full = $"[{TargetSchema}].[{TargetName}]";
+        NameIsFree = _nameState == TargetState.Free || (_nameState == TargetState.ExistsFromFastRestore && Overwrite);
+        NameStatus = _nameState switch
+        {
+            TargetState.Free => $"✔ {full} is free.",
+            TargetState.ExistsFromFastRestore when Overwrite => $"⚠ {full} exists (restored earlier by FastRestore): it will be DROPPED and recreated.",
+            TargetState.ExistsFromFastRestore => $"✖ {full} exists (restored earlier by FastRestore): tick Overwrite, or change the suffix.",
+            _ => $"✖ {full} exists and was not created by FastRestore: change the suffix or the schema.",
+        };
+    }
+
     private async Task PrepareSummaryAsync()
     {
         Schema = null;
@@ -450,11 +534,12 @@ public sealed class RestoreWizardViewModel : ObservableObject
         Command = null;
         Columns = Array.Empty<ColumnItem>();
         PointItem point = SelectedPoint!;
-        await RunBusyAsync("Reading the table definition from the backup (the first read of a large compressed backup can take minutes)...", async ct =>
+        _destination = Target.Target;
+        bool completed = await RunBusyAsync("Reading the table definition from the backup (its first read indexes it: up to minutes for a large compressed one)...", async (ct, progress) =>
         {
             _liveRows = await _backend.LiveRowCountAsync(_node.Schema!, _node.Table!, ct);
             IReadOnlyList<LiveColumn> live = await _backend.LiveColumnsAsync(_node.Schema!, _node.Table!, ct);
-            SchemaResult schema = await _backend.ReadBackupSchemaAsync(point.Point, _node.Schema!, _node.Table!, ct);
+            SchemaResult schema = await _backend.ReadBackupSchemaAsync(point.Point, _node.Schema!, _node.Table!, progress, ct);
             Schema = schema;
             if (!schema.Ok)
             {
@@ -467,9 +552,15 @@ public sealed class RestoreWizardViewModel : ObservableObject
             _tableColumns = ComputedColumns.Merge(stored, live);
             Columns = _tableColumns.Select(c => new ColumnItem(c, live)).ToList();
             _sourceDescription = SourceDescription(point.Point);
+            // Columnstore on columns that cannot be in one: PAGE instead, said in the summary.
+            TableCompression chosen = TableStorage.ParseCompression(Compression);
+            string? columnstoreProblem = chosen == TableCompression.Columnstore ? TableStorage.ColumnstoreProblem(_tableColumns) : null;
+            _effectiveCompression = columnstoreProblem is null ? chosen : TableCompression.Page;
+            _storageNote = columnstoreProblem is null ? null : columnstoreProblem + ": PAGE instead.";
             try
             {
-                Ddl = TableDdl.CreateHeap(TargetSchema, TargetName!, _tableColumns, _sourceDescription);
+                _createSql = TableDdl.CreateHeap(TargetSchema, TargetName!, _tableColumns, _sourceDescription, Filegroup, _effectiveCompression);
+                Ddl = _createSql;
             }
             catch (NotSupportedException ex)
             {
@@ -480,7 +571,14 @@ public sealed class RestoreWizardViewModel : ObservableObject
             IReadOnlyList<string> arguments = FastTransferCommand.Arguments(Request(point.Point));
             Command = CommandLine.ToPowerShell(_backend.FastTransfer!.Executable, arguments);
         });
+        if (!completed)
+        {
+            Step = WizardStep.Target;
+            Error = "Cancelled: the backup was not read. It is indexed on its first read only; the next read opens it at once.";
+        }
+
         Raise(nameof(SummaryText));
+        Raise(nameof(StorageText));
         RaiseNavigation();
     }
 
@@ -489,12 +587,13 @@ public sealed class RestoreWizardViewModel : ObservableObject
         Point = point,
         SourceSchema = _node.Schema!,
         SourceTable = _node.Table!,
-        TargetServer = _backend.TargetServer,
-        TargetDatabase = _backend.TargetDatabase,
+        TargetServer = _destination!.FastTransferServer,
+        TargetDatabase = _destination.Database,
         TargetSchema = TargetSchema,
         TargetTable = TargetName!,
         LicensePath = _backend.FastTransfer!.LicensePath!,
         ExpectedRows = _liveRows,
+        BulkBatchSize = BulkBatch.Parse(BatchSizeText, out _),
     };
 
     private string SourceDescription(RestorePoint point) =>
@@ -516,9 +615,15 @@ public sealed class RestoreWizardViewModel : ObservableObject
         try
         {
             Append($"Restoring {_node.Schema}.{_node.Table} from the {point.Kind.ToLowerInvariant()} backup of {point.Point.FinishDate:yyyy-MM-dd HH:mm:ss} into [{schema}].[{table}].");
-            if (await _backend.ObjectExistsAsync(schema, table, ct)) throw new InvalidOperationException($"[{schema}].[{table}] now exists: nothing was done.");
-
             CheckVersionRead(point.Point);
+            if (Overwrite)
+            {
+                // DropCreated drops it only if it still carries FastRestore.Source: a table someone else created stays.
+                Append($"Dropping [{schema}].[{table}], restored earlier by FastRestore.");
+                await _backend.ExecuteSqlAsync(_destination!, TableDdl.DropCreated(schema, table), ct);
+            }
+
+            if (await _backend.ObjectExistsAsync(_destination!, schema, table, ct)) throw new InvalidOperationException($"[{schema}].[{table}] now exists: nothing was done.");
 
             Append("Creating the table...");
             await CreateTableAsync(schema, table, ct);
@@ -528,9 +633,10 @@ public sealed class RestoreWizardViewModel : ObservableObject
             int exitCode = await _backend.RunFastTransferAsync(FastTransferCommand.Arguments(request), _logFile, Append, ct);
             if (exitCode != 0) throw new InvalidOperationException($"FastTransfer failed (exit code {exitCode}).");
 
-            RunStatus = $"✔ [{schema}].[{table}] restored.";
-            Append(RunStatus);
             created = false;
+            string storage = _effectiveCompression == TableCompression.Columnstore ? " (clustered columnstore)" : string.Empty;
+            RunStatus = $"✔ [{schema}].[{table}] restored{storage}.";
+            Append(RunStatus);
         }
         catch (OperationCanceledException)
         {
@@ -548,7 +654,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
             {
                 try
                 {
-                    await _backend.ExecuteSqlAsync(TableDdl.DropCreated(schema, table), CancellationToken.None);
+                    await _backend.ExecuteSqlAsync(_destination!, TableDdl.DropCreated(schema, table), CancellationToken.None);
                     Append($"[{schema}].[{table}], created by this restore, was dropped.");
                 }
                 catch (Exception ex)
@@ -570,13 +676,26 @@ public sealed class RestoreWizardViewModel : ObservableObject
     {
         try
         {
-            await _backend.ExecuteSqlAsync(Ddl!, ct);
+            await _backend.ExecuteSqlAsync(_destination!, _createSql!, ct);
+            return;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && _effectiveCompression == TableCompression.Columnstore)
+        {
+            // The columnstore index is created with the table, before the load: if SQL Server refuses it, PAGE instead.
+            Append($"The clustered columnstore index could not be created ({ex.Message}). Creating the table with PAGE compression.");
+            _effectiveCompression = TableCompression.Page;
+            Raise(nameof(StorageText));
+        }
+
+        try
+        {
+            await _backend.ExecuteSqlAsync(_destination!, TableDdl.CreateHeap(schema, table, _tableColumns, _sourceDescription, Filegroup, _effectiveCompression), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && _tableColumns.Any(c => c.IsComputed))
         {
             string names = string.Join(", ", _tableColumns.Where(c => c.IsComputed).Select(c => c.Name));
             Append($"The computed column(s) {names} could not be created ({ex.Message}). Creating the table without them.");
-            await _backend.ExecuteSqlAsync(TableDdl.CreateHeap(schema, table, ComputedColumns.StoredOnly(_tableColumns), _sourceDescription), ct);
+            await _backend.ExecuteSqlAsync(_destination!, TableDdl.CreateHeap(schema, table, ComputedColumns.StoredOnly(_tableColumns), _sourceDescription, Filegroup, _effectiveCompression), ct);
         }
     }
 
@@ -590,16 +709,10 @@ public sealed class RestoreWizardViewModel : ObservableObject
             return;
         }
 
-        if (DateTime.TryParse(read, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out DateTime finish)
-            && Math.Abs((finish - point.FinishDate).TotalMinutes) > 2
-            && Math.Abs((finish.ToLocalTime() - point.FinishDate).TotalMinutes) > 2)
-        {
-            throw new InvalidOperationException($"The backup files hold the version of {read}, not the one chosen ({point.FinishDate:yyyy-MM-dd HH:mm:ss}): nothing was done.");
-        }
-
+        string? problem = VersionCheck.Problem(read, point);
+        if (problem is not null) throw new InvalidOperationException(problem + " Nothing was done.");
         Append($"Version read from the backup: {read}.");
     }
-
     private void Append(string line)
     {
         void Write()
@@ -612,33 +725,28 @@ public sealed class RestoreWizardViewModel : ObservableObject
         else Write();
     }
 
-    private async Task RunBusyAsync(string text, Func<CancellationToken, Task> work)
+    /// <summary>Runs a long operation behind <see cref="Busy"/>; false when the user cancelled it, errors shown in <see cref="Error"/>.</summary>
+    private async Task<bool> RunBusyAsync(string text, Func<CancellationToken, IProgress<IndexProgress>, Task> work)
     {
-        IsBusy = true;
-        BusyText = text;
         try
         {
-            await work(_lifetime.Token);
+            return await Busy.RunAsync(text, work, _lifetime.Token);
         }
         catch (OperationCanceledException)
         {
+            return false;
         }
         catch (Exception ex)
         {
             Error = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-            BusyText = null;
+            return true;
         }
     }
-
     private void CopyScript()
     {
         var script = new StringBuilder();
         script.AppendLine("# SSMS FastRestore: create the table, then load it with FastTransfer.");
-        script.AppendLine("# 1. In SSMS, on " + TargetServer + ", database " + TargetDatabase + ":");
+        script.AppendLine("# 1. In SSMS, on " + _destination?.Server + ", database " + _destination?.Database + ":");
         foreach (string line in Ddl!.Split('\n')) script.AppendLine("#   " + line.TrimEnd('\r'));
         script.AppendLine("# 2. Then:");
         script.AppendLine(Command);

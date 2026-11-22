@@ -96,7 +96,9 @@ internal sealed class ObjectExplorerMenu
             NodeConnection? connection = _ssms.GetConnection(selected);
             var options = (OptionsPage)_package.GetDialogPage(typeof(OptionsPage));
             var backend = new RestoreBackend(node, connection, options, _package, _log);
-            var window = new RestoreWizardWindow(new RestoreWizardViewModel(backend, node));
+            System.Windows.Window window = node.Kind == NodeKind.Database
+                ? new DatabaseRestoreWindow(new DatabaseRestoreViewModel(backend, node))
+                : new RestoreWizardWindow(new RestoreWizardViewModel(backend, node));
 
             // Not modal: SSMS stays usable while a restore runs.
             window.Owner = System.Windows.Application.Current?.MainWindow;

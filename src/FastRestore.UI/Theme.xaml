@@ -1,0 +1,211 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
+                    xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0">
+  <!-- Colors of the SSMS theme (light, dark, blue): every brush is a DynamicResource on a VS key. -->
+
+  <SolidColorBrush x:Key="FR.Restorable" Color="#2E9E4F" />
+  <SolidColorBrush x:Key="FR.Failed" Color="#D9534F" />
+  <SolidColorBrush x:Key="FR.Warning" Color="#E3A21A" />
+  <FontFamily x:Key="FR.Mono">Consolas</FontFamily>
+
+  <Style x:Key="FR.Muted" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
+    <Setter Property="Opacity" Value="0.7" />
+  </Style>
+
+  <!-- Header card, as the backup summary of the database restore. -->
+  <Style x:Key="FR.Card" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.EnvironmentBackgroundBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="14,10" />
+  </Style>
+
+  <Style x:Key="FR.Badge" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultBrushKey}}" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="8,1" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style x:Key="FR.BadgeText" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultTextBrushKey}}" />
+    <Setter Property="FontSize" Value="11" />
+  </Style>
+
+  <!-- Buttons draw themselves (own template): the host's button style (VS's, in SSMS) may ignore Background,
+       which left the blue button grey. Normal, hover, pressed and disabled colors all come from the theme. -->
+  <ControlTemplate x:Key="FR.ButtonTemplate" TargetType="ButtonBase">
+    <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="1" CornerRadius="2" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+    </Border>
+  </ControlTemplate>
+
+  <Style x:Key="FR.Button" TargetType="Button">
+    <Setter Property="Template" Value="{StaticResource FR.ButtonTemplate}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBrushKey}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonTextBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderBrushKey}}" />
+    <Setter Property="Padding" Value="12,4" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonHoverBrushKey}}" />
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonHoverTextBrushKey}}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderHoverBrushKey}}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonPressedBrushKey}}" />
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonPressedTextBrushKey}}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderPressedBrushKey}}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDisabledBrushKey}}" />
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDisabledTextBrushKey}}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderDisabledBrushKey}}" />
+        <Setter Property="Cursor" Value="Arrow" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- The blue button of the page ("Restore to Database...", "Restore"): blue as soon as it can be used. -->
+  <Style x:Key="FR.AccentButton" TargetType="Button">
+    <Setter Property="Template" Value="{StaticResource FR.ButtonTemplate}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultBrushKey}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultTextBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderDefaultBrushKey}}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="12,4" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Opacity" Value="0.88" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Opacity" Value="0.75" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDisabledBrushKey}}" />
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDisabledTextBrushKey}}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderDisabledBrushKey}}" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Cursor" Value="Arrow" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style x:Key="FR.Toggle" TargetType="ToggleButton">
+    <Setter Property="Template" Value="{StaticResource FR.ButtonTemplate}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBrushKey}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonTextBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderBrushKey}}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonHoverBrushKey}}" />
+      </Trigger>
+      <Trigger Property="IsChecked" Value="True">
+        <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonPressedBrushKey}}" />
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonPressedTextBrushKey}}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderPressedBrushKey}}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- Every progress bar of the windows: track and border of the theme, green bar. -->
+  <Style TargetType="ProgressBar">
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ComboBoxBackgroundBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
+    <Setter Property="Foreground" Value="{StaticResource FR.Restorable}" />
+  </Style>
+
+  <!-- Grids. -->
+  <Style x:Key="FR.Grid" TargetType="DataGrid">
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
+    <Setter Property="RowBackground" Value="Transparent" />
+    <Setter Property="AlternatingRowBackground" Value="Transparent" />
+    <Setter Property="GridLinesVisibility" Value="None" />
+    <Setter Property="HeadersVisibility" Value="Column" />
+    <Setter Property="AutoGenerateColumns" Value="False" />
+    <Setter Property="CanUserAddRows" Value="False" />
+    <Setter Property="CanUserDeleteRows" Value="False" />
+    <Setter Property="CanUserResizeRows" Value="False" />
+    <Setter Property="SelectionMode" Value="Single" />
+    <Setter Property="RowHeight" Value="24" />
+    <Setter Property="ColumnHeaderStyle">
+      <Setter.Value>
+        <Style TargetType="DataGridColumnHeader">
+          <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" />
+          <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
+          <Setter Property="BorderThickness" Value="0,0,0,1" />
+          <Setter Property="Padding" Value="6,4" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="CellStyle">
+      <Setter.Value>
+        <Style TargetType="DataGridCell">
+          <Setter Property="BorderThickness" Value="0" />
+          <Setter Property="Padding" Value="6,0" />
+          <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="DataGridCell">
+                <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                  <ContentPresenter VerticalAlignment="Center" />
+                </Border>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+          <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.SystemHighlightBrushKey}}" />
+              <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.SystemHighlightTextBrushKey}}" />
+            </Trigger>
+          </Style.Triggers>
+        </Style>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="FR.RightCell" TargetType="TextBlock">
+    <Setter Property="HorizontalAlignment" Value="Right" />
+  </Style>
+
+  <!-- A text cell of a grid: cut with "...", its whole text in a tooltip. -->
+  <Style x:Key="FR.TextCell" TargetType="TextBlock">
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+  </Style>
+
+  <Style x:Key="FR.ListBox" TargetType="ListBox">
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
+  </Style>
+
+  <Style x:Key="FR.TextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ComboBoxBackgroundBrushKey}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ComboBoxTextBrushKey}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ComboBoxBorderBrushKey}}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ComboBoxTextBrushKey}}" />
+    <Setter Property="Padding" Value="4,3" />
+  </Style>
+
+  <Style x:Key="FR.LogBox" TargetType="TextBox" BasedOn="{StaticResource FR.TextBox}">
+    <Setter Property="IsReadOnly" Value="True" />
+    <Setter Property="FontFamily" Value="{StaticResource FR.Mono}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+  </Style>
+</ResourceDictionary>

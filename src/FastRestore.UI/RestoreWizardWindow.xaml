@@ -1,10 +1,9 @@
-<platformUI:DialogWindow x:Class="FastRestore.UI.RestoreWizardWindow"
+<Window x:Class="FastRestore.UI.RestoreWizardWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
     xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
     xmlns:local="clr-namespace:FastRestore.UI"
-    xmlns:backups="clr-namespace:FastRestore.Core.Backups;assembly=FastRestore.Core"
     Title="{Binding Title}"
     Width="860" Height="620" MinWidth="720" MinHeight="520"
     WindowStartupLocation="CenterOwner"
@@ -12,89 +11,46 @@
     Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
     Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}">
 
-  <platformUI:DialogWindow.Resources>
-    <local:StepVisibilityConverter x:Key="StepVisible" />
-    <local:VisibleWhenConverter x:Key="VisibleWhen" />
-    <local:DayMarkConverter x:Key="DayMark" />
-    <SolidColorBrush x:Key="RestorableBrush" Color="#2E9E4F" />
-    <FontFamily x:Key="Mono">Consolas</FontFamily>
-
-    <Style x:Key="DayButton" TargetType="CalendarDayButton">
-      <Setter Property="MinWidth" Value="30" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="CalendarDayButton">
-            <Grid Background="Transparent">
-              <Border x:Name="Frame" BorderThickness="2" BorderBrush="Transparent" CornerRadius="3" />
-              <Ellipse x:Name="Circle" Width="22" Height="22" Fill="{StaticResource RestorableBrush}" Visibility="Collapsed" />
-              <Rectangle x:Name="Square" Width="21" Height="21" Fill="{StaticResource RestorableBrush}" Visibility="Collapsed" />
-              <ContentPresenter x:Name="Text" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="5,3" />
-            </Grid>
-            <ControlTemplate.Triggers>
-              <DataTrigger Value="{x:Static backups:DayMark.Differential}">
-                <DataTrigger.Binding>
-                  <MultiBinding Converter="{StaticResource DayMark}">
-                    <Binding />
-                    <Binding Path="Tag" RelativeSource="{RelativeSource AncestorType=Calendar}" />
-                  </MultiBinding>
-                </DataTrigger.Binding>
-                <Setter TargetName="Circle" Property="Visibility" Value="Visible" />
-                <Setter TargetName="Text" Property="TextElement.Foreground" Value="White" />
-                <Setter TargetName="Text" Property="TextElement.FontWeight" Value="SemiBold" />
-              </DataTrigger>
-              <DataTrigger Value="{x:Static backups:DayMark.Full}">
-                <DataTrigger.Binding>
-                  <MultiBinding Converter="{StaticResource DayMark}">
-                    <Binding />
-                    <Binding Path="Tag" RelativeSource="{RelativeSource AncestorType=Calendar}" />
-                  </MultiBinding>
-                </DataTrigger.Binding>
-                <Setter TargetName="Square" Property="Visibility" Value="Visible" />
-                <Setter TargetName="Text" Property="TextElement.Foreground" Value="White" />
-                <Setter TargetName="Text" Property="TextElement.FontWeight" Value="SemiBold" />
-              </DataTrigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Frame" Property="BorderBrush" Value="#8888CCFF" />
-              </Trigger>
-              <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="Frame" Property="BorderBrush" Value="#FF1E78D7" />
-              </Trigger>
-              <Trigger Property="IsInactive" Value="True">
-                <Setter TargetName="Text" Property="Opacity" Value="0.35" />
-              </Trigger>
-              <Trigger Property="IsBlackedOut" Value="True">
-                <Setter TargetName="Text" Property="Opacity" Value="0.45" />
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Text" Property="Opacity" Value="0.35" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-  </platformUI:DialogWindow.Resources>
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/FastRestore.UI;component/Theme.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <local:StepVisibilityConverter x:Key="StepVisible" />
+      <local:VisibleWhenConverter x:Key="VisibleWhen" />
+      <FontFamily x:Key="Mono">Consolas</FontFamily>
+    </ResourceDictionary>
+  </Window.Resources>
 
   <DockPanel Margin="16">
-    <!-- Header -->
-    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+    <!-- Header, the arpe.io logo at the top right -->
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+    <local:ArpeLogo DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,0,0,0" />
+    <StackPanel>
       <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" />
-      <TextBlock Text="{Binding Source}" Opacity="0.75" Margin="0,2,0,0" />
+      <TextBlock Text="{Binding Source}" ToolTip="{Binding Source}" TextTrimming="CharacterEllipsis" Opacity="0.75" Margin="0,2,0,0" />
       <Border Visibility="{Binding RemoteWarning, Converter={StaticResource VisibleWhen}}" Padding="10" Margin="0,8,0,0" BorderThickness="1"
               Background="{DynamicResource {x:Static vsshell:VsBrushes.InfoBackgroundKey}}"
               BorderBrush="{DynamicResource {x:Static vsshell:VsBrushes.ActiveBorderKey}}">
         <TextBlock Text="{Binding RemoteWarning}" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static vsshell:VsBrushes.InfoTextKey}}" />
       </Border>
     </StackPanel>
+    </DockPanel>
 
     <!-- Footer -->
     <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" LastChildFill="False">
-      <TextBlock DockPanel.Dock="Left" Text="{Binding Error}" Foreground="#FFE05252" TextWrapping="Wrap" MaxWidth="520" VerticalAlignment="Center" />
-      <Button DockPanel.Dock="Right" Content="{Binding NextText}" Command="{Binding NextCommand}" MinWidth="90" Margin="8,0,0,0" IsDefault="True"
-              Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ButtonStyleKey}}" />
-      <Button DockPanel.Dock="Right" Content="&lt; Back" Command="{Binding BackCommand}" MinWidth="90"
-              Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ButtonStyleKey}}" />
+      <!-- The error: selectable, copyable; Options... when the options fix it. -->
+      <DockPanel DockPanel.Dock="Left" MaxWidth="820" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
+        <Button DockPanel.Dock="Right" Content="Options..." Command="{Binding OpenOptionsCommand}" Margin="6,0,0,0" VerticalAlignment="Top"
+                Visibility="{Binding NeedsOptions, Converter={StaticResource VisibleWhen}}" Style="{StaticResource FR.Button}" />
+        <Button DockPanel.Dock="Right" Content="Copy" Command="{Binding CopyErrorCommand}" Margin="6,0,0,0" VerticalAlignment="Top" ToolTip="Copy the message" Style="{StaticResource FR.Button}" />
+        <TextBox Text="{Binding Error, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" TextWrapping="Wrap"
+                 MaxHeight="90" VerticalScrollBarVisibility="Auto" Foreground="{StaticResource FR.Failed}" VerticalAlignment="Center" />
+      </DockPanel>
+      <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="{Binding NextText}" Command="{Binding NextCommand}" MinWidth="90" Margin="8,0,0,0" IsDefault="True"
+              Style="{StaticResource FR.AccentButton}" />
+      <Button DockPanel.Dock="Right" VerticalAlignment="Bottom" Content="&lt; Back" Command="{Binding BackCommand}" MinWidth="90"
+              Style="{StaticResource FR.Button}" />
     </DockPanel>
 
     <Grid>
@@ -111,63 +67,7 @@
       </StackPanel>
 
       <!-- Restore point: calendar and the day's backups -->
-      <Grid Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=RestorePoint}">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-        <TextBlock Grid.ColumnSpan="2" Text="{Binding PointsSummary}" Margin="0,0,0,8" TextWrapping="Wrap" />
-        <Viewbox Grid.Row="1" Width="300" VerticalAlignment="Top" Stretch="Uniform">
-          <Calendar x:Name="DayCalendar" Tag="{Binding Days}" CalendarDayButtonStyle="{StaticResource DayButton}"
-                    SelectionMode="SingleDate" SelectedDate="{Binding SelectedDate, Mode=TwoWay}" DisplayDate="{Binding DisplayDate, Mode=TwoWay}" />
-        </Viewbox>
-        <DockPanel Grid.Row="1" Grid.Column="1" Margin="16,0,0,0">
-          <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,4"
-                     Text="{Binding SelectedDate, StringFormat='Backups of {0:dddd d MMMM yyyy}'}" />
-          <TextBox DockPanel.Dock="Bottom" Text="{Binding SelectedPoint.Files, Mode=OneWay}" IsReadOnly="True" Height="70" Margin="0,6,0,0"
-                   FontFamily="{StaticResource Mono}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                   Style="{DynamicResource {x:Static vsshell:VsResourceKeys.TextBoxStyleKey}}" />
-          <ListBox ItemsSource="{Binding DayPoints}" SelectedItem="{Binding SelectedPoint, Mode=TwoWay}" HorizontalContentAlignment="Stretch"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-            <ListBox.ItemContainerStyle>
-              <Style TargetType="ListBoxItem">
-                <Setter Property="IsEnabled" Value="{Binding IsRestorable}" />
-                <Setter Property="ToolTip" Value="{Binding Status}" />
-              </Style>
-            </ListBox.ItemContainerStyle>
-            <ListBox.ItemTemplate>
-              <DataTemplate>
-                <Grid Margin="2,3">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="24" />
-                    <ColumnDefinition Width="70" />
-                    <ColumnDefinition Width="120" />
-                    <ColumnDefinition Width="*" />
-                  </Grid.ColumnDefinitions>
-                  <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                  </Grid.RowDefinitions>
-                  <TextBlock x:Name="Symbol" Text="{Binding Symbol}" FontSize="15" Foreground="Gray" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" Text="{Binding Time}" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="2" Text="{Binding Kind}" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="3" Text="{Binding Size}" VerticalAlignment="Center" Opacity="0.75" />
-                  <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding Status}" TextWrapping="Wrap" Opacity="0.75" FontSize="11" />
-                </Grid>
-                <DataTemplate.Triggers>
-                  <DataTrigger Binding="{Binding IsRestorable}" Value="True">
-                    <Setter TargetName="Symbol" Property="Foreground" Value="{StaticResource RestorableBrush}" />
-                  </DataTrigger>
-                </DataTemplate.Triggers>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-        </DockPanel>
-      </Grid>
+      <local:RestorePointPicker DataContext="{Binding Picker}" Visibility="{Binding DataContext.Step, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource StepVisible}, ConverterParameter=RestorePoint}" />
 
       <!-- Target -->
       <Grid Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Target}" VerticalAlignment="Top">
@@ -183,17 +83,29 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TextBlock Grid.Row="0" Text="Server" Margin="0,6,16,6" />
-        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding TargetServer}" Margin="0,6" />
-        <TextBlock Grid.Row="1" Text="Database" Margin="0,6,16,6" />
-        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TargetDatabase}" Margin="0,6" />
+        <local:TargetSelector Grid.Row="0" Grid.ColumnSpan="2" DataContext="{Binding Target}" Margin="0,0,0,8" />
+        <TextBlock Grid.Row="8" Text="Filegroup" Margin="0,6,16,6" VerticalAlignment="Center" />
+        <ComboBox Grid.Row="8" Grid.Column="1" ItemsSource="{Binding Target.Filegroups}" SelectedItem="{Binding Filegroup, Mode=TwoWay}" Width="240" HorizontalAlignment="Left" Margin="0,4"
+                  Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
+        <TextBlock Grid.Row="9" Text="Compression" Margin="0,6,16,6" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="9" Grid.Column="1" Orientation="Horizontal">
+          <ComboBox ItemsSource="{Binding CompressionChoices}" SelectedItem="{Binding Compression, Mode=TwoWay}" Width="240" Margin="0,4"
+                    Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
+          <TextBlock Text="Columnstore: clustered columnstore index i0, created with the table before the load (PAGE when a column type does not allow it)."
+                     Opacity="0.75" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="420" />
+        </StackPanel>
         <TextBlock Grid.Row="2" Text="Schema" Margin="0,6,16,6" VerticalAlignment="Center" />
-        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TargetSchema, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,4"
-                 Style="{DynamicResource {x:Static vsshell:VsResourceKeys.TextBoxStyleKey}}" />
+        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Target.Schemas}" SelectedItem="{Binding TargetSchema, Mode=TwoWay}" Width="240" HorizontalAlignment="Left" Margin="0,4"
+                  Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ComboBoxStyleKey}}" />
         <TextBlock Grid.Row="3" Text="Suffix" Margin="0,6,16,6" VerticalAlignment="Center" />
         <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Suffix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,4"
-                 Style="{DynamicResource {x:Static vsshell:VsResourceKeys.TextBoxStyleKey}}" />
+                 Style="{StaticResource FR.TextBox}" />
         <TextBlock Grid.Row="4" Grid.Column="1" Opacity="0.75" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Tokens: {yyyyMMdd}, {HHmm}, {yyyyMMdd_HHmm}, replaced by the date of the backup restored." />
         <TextBlock Grid.Row="5" Text="Restored table" Margin="0,6,16,6" />
@@ -201,11 +113,23 @@
           <Run Text="[" /><Run Text="{Binding TargetSchema, Mode=OneWay}" /><Run Text="].[" /><Run Text="{Binding TargetName, Mode=OneWay}" /><Run Text="]" />
         </TextBlock>
         <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding NameStatus}" TextWrapping="Wrap" Margin="0,4" />
+        <TextBlock Grid.Row="10" Text="Batch size" Margin="0,6,16,6" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal">
+          <TextBox Text="{Binding BatchSizeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="120" TextAlignment="Right" Margin="0,4" Style="{StaticResource FR.TextBox}" />
+          <TextBlock Text="rows per INSERT BULK sub-batch of the target driver (1,000,000 by default; 102,400 or more for a columnstore)."
+                     Opacity="0.75" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="420" />
+        </StackPanel>
+        <TextBlock Grid.Row="11" Grid.Column="1" Text="{Binding BatchSizeProblem}" Foreground="{StaticResource FR.Failed}" Margin="0,2"
+                   Visibility="{Binding BatchSizeProblem, Converter={StaticResource VisibleWhen}}" />
+        <CheckBox Grid.Row="7" Grid.Column="1" Content="Overwrite: drop and recreate the table restored earlier by FastRestore (asked again before the restore)"
+                  IsChecked="{Binding Overwrite, Mode=TwoWay}" Margin="0,6" Visibility="{Binding CanOverwrite, Converter={StaticResource VisibleWhen}}"
+                  Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
       </Grid>
 
       <!-- Summary -->
       <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Summary}">
-        <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryText}" TextWrapping="Wrap" Margin="0,0,0,8" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding StorageText}" TextWrapping="Wrap" Margin="0,0,0,8" Opacity="0.85" />
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
           <Button Content="Copy as script" Command="{Binding CopyScriptCommand}" MinWidth="120"
                   Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ButtonStyleKey}}" />
@@ -216,10 +140,10 @@
           <TabItem Header="Columns">
             <DataGrid ItemsSource="{Binding Columns}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="Column" Binding="{Binding Name, Mode=OneWay}" Width="2*" />
-                <DataGridTextColumn Header="Type" Binding="{Binding Type, Mode=OneWay}" Width="2*" />
+                <DataGridTextColumn Header="Column" Binding="{Binding Name, Mode=OneWay}" Width="2*" ElementStyle="{StaticResource FR.TextCell}" />
+                <DataGridTextColumn Header="Type" Binding="{Binding Type, Mode=OneWay}" Width="2*" ElementStyle="{StaticResource FR.TextCell}" />
                 <DataGridCheckBoxColumn Header="Nullable" Binding="{Binding Nullable, Mode=OneWay}" Width="Auto" />
-                <DataGridTextColumn Header="Origin" Binding="{Binding Origin, Mode=OneWay}" Width="3*" />
+                <DataGridTextColumn Header="Origin" Binding="{Binding Origin, Mode=OneWay}" Width="3*" ElementStyle="{StaticResource FR.TextCell}" />
               </DataGrid.Columns>
             </DataGrid>
           </TabItem>
@@ -250,14 +174,20 @@
                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextChanged="OnLogChanged" />
       </DockPanel>
 
-      <!-- Busy -->
-      <Border Visibility="{Binding IsBusy, Converter={StaticResource VisibleWhen}}" VerticalAlignment="Bottom" Padding="10"
-              Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}">
+      <!-- Busy: the text at once; after 5 s a progress bar (the first read of a backup indexes it) and Cancel. -->
+      <Border Visibility="{Binding Busy.IsActive, Converter={StaticResource VisibleWhen}}" VerticalAlignment="Bottom" Padding="12" BorderThickness="1"
+              Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
+              BorderBrush="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}">
         <StackPanel>
-          <ProgressBar Height="6" IsIndeterminate="True" />
-          <TextBlock Text="{Binding BusyText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Busy.Text}" TextWrapping="Wrap" />
+          <DockPanel Margin="0,8,0,0" Visibility="{Binding Busy.ShowProgress, Converter={StaticResource VisibleWhen}}">
+            <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding Busy.CancelCommand}" MinWidth="90" Margin="12,0,0,0" Style="{StaticResource FR.Button}" />
+            <StackPanel VerticalAlignment="Center">
+              <ProgressBar Height="8" Maximum="100" Value="{Binding Busy.Percent, Mode=OneWay}" IsIndeterminate="{Binding Busy.IsIndeterminate, Mode=OneWay}" />
+              <TextBlock Text="{Binding Busy.Detail}" Margin="0,4,0,0" Style="{StaticResource FR.Muted}" TextWrapping="Wrap" />
+            </StackPanel>
+          </DockPanel>
         </StackPanel>
-      </Border>
-    </Grid>
+      </Border>    </Grid>
   </DockPanel>
-</platformUI:DialogWindow>
+</Window>

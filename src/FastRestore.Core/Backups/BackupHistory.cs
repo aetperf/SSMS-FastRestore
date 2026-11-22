@@ -37,6 +37,19 @@ public sealed class BackupSetRecord
 
     public long? CompressedSize { get; set; }
 
+    /// <summary>Size of the backup before compression.</summary>
+    public long? BackupSize { get; set; }
+
+    /// <summary>The server that took the backup (<c>server_name</c>).</summary>
+    public string? ServerName { get; set; }
+
+    /// <summary><c>major.minor.build</c> of the SQL Server that took the backup.</summary>
+    public string? SoftwareVersion { get; set; }
+
+    public DateTime? StartDate { get; set; }
+
+    public bool IsCompressed => CompressedSize is long c && BackupSize is long b && c < b;
+
     public bool IsFull => Type == 'D';
 
     public bool IsDifferential => Type == 'I';
@@ -61,6 +74,27 @@ public sealed class MediaFamilyRecord
     public int? DeviceType { get; set; }
 
     public string PhysicalDeviceName { get; set; } = string.Empty;
+}
+
+/// <summary>A row of <c>msdb.dbo.backupfile</c>: a database file of a backup set.</summary>
+public sealed class DatabaseFileRecord
+{
+    public string LogicalName { get; set; } = string.Empty;
+
+    public string PhysicalName { get; set; } = string.Empty;
+
+    /// <summary><c>D</c> data, <c>L</c> log, <c>F</c> full-text, <c>S</c> FILESTREAM / memory-optimized.</summary>
+    public char FileType { get; set; }
+
+    public string? FileGroup { get; set; }
+
+    /// <summary>Size of the file in the database.</summary>
+    public long FileSize { get; set; }
+
+    /// <summary>What of it is in the backup.</summary>
+    public long BackupSize { get; set; }
+
+    public bool IsLog => FileType == 'L';
 }
 
 /// <summary>What the machine running FastTransfer sees of a backup file.</summary>
@@ -104,7 +138,10 @@ media_sets AS (
     public const string Sets = MediaSets + @"
 SELECT bs.database_name, bs.backup_set_uuid, bs.database_guid, bs.type, bs.is_copy_only, bs.differential_base_guid,
        bs.backup_finish_date, bs.position, bs.media_set_id, bs.is_damaged,
-       CASE WHEN bs.key_algorithm IS NULL THEN 0 ELSE 1 END AS is_encrypted, bs.compressed_backup_size, bs.backup_set_id
+       CASE WHEN bs.key_algorithm IS NULL THEN 0 ELSE 1 END AS is_encrypted, bs.compressed_backup_size, bs.backup_set_id,
+       bs.backup_size, bs.server_name,
+       CONCAT(bs.software_major_version, '.', bs.software_minor_version, '.', bs.software_build_version) AS software_version,
+       bs.backup_start_date
 FROM msdb.dbo.backupset AS bs
 WHERE bs.backup_finish_date IS NOT NULL AND bs.media_set_id IN (SELECT media_set_id FROM media_sets)
 ORDER BY bs.backup_set_id;";
@@ -113,6 +150,13 @@ ORDER BY bs.backup_set_id;";
 SELECT mf.media_set_id, mf.family_sequence_number, ISNULL(mf.mirror, 0) AS mirror, mf.device_type, mf.physical_device_name
 FROM msdb.dbo.backupmediafamily AS mf
 WHERE mf.media_set_id IN (SELECT media_set_id FROM media_sets);";
+
+    /// <summary>The database files a backup set holds; parameter <c>@set</c> = <c>backup_set_id</c>.</summary>
+    public const string Files = @"
+SELECT bf.logical_name, bf.physical_name, bf.file_type, bf.filegroup_name, bf.file_size, bf.backup_size
+FROM msdb.dbo.backupfile AS bf
+WHERE bf.backup_set_id = @set
+ORDER BY bf.file_type, bf.file_number;";
 
     /// <summary>
     /// The live database: its GUID, to keep its own lineage, and whether it uses TDE (msdb records backup

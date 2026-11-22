@@ -21,6 +21,20 @@ public static class BackupHistoryReader
         IsEncrypted = Convert.ToInt32(r.GetValue(10)) == 1,
         CompressedSize = r.IsDBNull(11) ? null : Convert.ToInt64(r.GetValue(11)),
         SetId = Convert.ToInt32(r.GetValue(12)),
+        BackupSize = r.FieldCount > 13 && !r.IsDBNull(13) ? Convert.ToInt64(r.GetValue(13)) : null,
+        ServerName = r.FieldCount > 14 && !r.IsDBNull(14) ? r.GetString(14) : null,
+        SoftwareVersion = r.FieldCount > 15 && !r.IsDBNull(15) ? r.GetString(15) : null,
+        StartDate = r.FieldCount > 16 && !r.IsDBNull(16) ? r.GetDateTime(16) : null,
+    };
+
+    public static DatabaseFileRecord ReadFile(IDataRecord r) => new()
+    {
+        LogicalName = r.IsDBNull(0) ? string.Empty : r.GetString(0),
+        PhysicalName = r.IsDBNull(1) ? string.Empty : r.GetString(1),
+        FileType = r.IsDBNull(2) ? 'D' : r.GetString(2)[0],
+        FileGroup = r.IsDBNull(3) ? null : r.GetString(3),
+        FileSize = r.IsDBNull(4) ? 0 : Convert.ToInt64(r.GetValue(4)),
+        BackupSize = r.IsDBNull(5) ? 0 : Convert.ToInt64(r.GetValue(5)),
     };
 
     /// <summary>A row of <see cref="BackupHistoryQuery.CurrentDatabase"/>.</summary>

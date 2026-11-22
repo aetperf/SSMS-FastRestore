@@ -1,13 +1,10 @@
-using System;
 using System.ComponentModel;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.VisualStudio.PlatformUI;
 
 namespace FastRestore.UI;
 
-public partial class RestoreWizardWindow : DialogWindow
+public partial class RestoreWizardWindow : Window
 {
     private readonly RestoreWizardViewModel _model;
 
@@ -15,25 +12,11 @@ public partial class RestoreWizardWindow : DialogWindow
     {
         _model = model;
         DataContext = model;
+        Language = System.Windows.Markup.XmlLanguage.GetLanguage(System.Globalization.CultureInfo.CurrentCulture.IetfLanguageTag);
         InitializeComponent();
-        model.PropertyChanged += OnModelChanged;
         model.CloseRequested += (_, _) => Close();
+        model.Confirm = message => MessageBox.Show(this, message, "FastRestore", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
         Loaded += async (_, _) => await model.StartAsync();
-    }
-
-    private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        // Calendar range and blacked-out days are not bindable: set them when the days are known,
-        // before the model selects a day (selecting a blacked-out day throws).
-        if (e.PropertyName != nameof(RestoreWizardViewModel.UnrestorableDays)) return;
-
-        DayCalendar.BlackoutDates.Clear();
-        if (_model.FirstDay is DateTime first && _model.LastDay is DateTime last)
-        {
-            DayCalendar.DisplayDateStart = first;
-            DayCalendar.DisplayDateEnd = last;
-            foreach (DateTime day in _model.UnrestorableDays.ToList()) DayCalendar.BlackoutDates.Add(new CalendarDateRange(day));
-        }
     }
 
     protected override void OnClosing(CancelEventArgs e)

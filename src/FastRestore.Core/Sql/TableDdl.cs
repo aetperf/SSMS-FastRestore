@@ -88,7 +88,12 @@ public static class TableDdl
     /// <c>CREATE TABLE</c> of a heap with the backup's columns, failing if the name is taken, and the
     /// <c>FastRestore.Source</c> extended property describing where the rows come from.
     /// </summary>
-    public static string CreateHeap(string schema, string table, IReadOnlyList<BackupColumn> columns, string sourceDescription)
+    /// <param name="filegroup">The filegroup of the table (and of its LOB data); null or <see cref="TableStorage.DefaultFilegroup"/> for the default one.</param>
+    /// <param name="compression">ROW or PAGE compress the heap; Columnstore adds the clustered columnstore index <c>i0</c> in the same
+    /// transaction, before any row is loaded: FastTransfer then bulk loads into it (ArpeMSSQL sub-batches of 1,000,000 rows, above the
+    /// 102,400 rows that go straight to compressed rowgroups).</param>
+    public static string CreateHeap(string schema, string table, IReadOnlyList<BackupColumn> columns, string sourceDescription,
+        string? filegroup = null, TableCompression compression = TableCompression.None)
     {
         if (columns.Count == 0) throw new ArgumentException("The table has no column.", nameof(columns));
 
@@ -119,7 +124,18 @@ public static class TableDdl
             sql.AppendLine(i < columns.Count - 1 ? "," : string.Empty);
         }
 
-        sql.AppendLine(");");
+        sql.Append(")");
+        string? fg = TableStorage.FilegroupOrNull(filegroup);
+        if (fg is not null)
+        {
+            sql.Append(" ON ").Append(SqlIdentifier.Quote(fg));
+            if (TableStorage.HasLobColumns(columns)) sql.Append(" TEXTIMAGE_ON ").Append(SqlIdentifier.Quote(fg));
+        }
+
+        if (compression is TableCompression.Row or TableCompression.Page)
+            sql.Append(" WITH (DATA_COMPRESSION = ").Append(compression == TableCompression.Row ? "ROW" : "PAGE").Append(")");
+        sql.AppendLine(";");
+        if (compression == TableCompression.Columnstore) sql.AppendLine(TableStorage.CreateColumnstore(schema, table, filegroup));
         string description = sourceDescription.Length > 3500 ? sourceDescription.Substring(0, 3500) : sourceDescription;
         sql.Append("EXEC sys.sp_addextendedproperty @name = ").Append(SqlIdentifier.Literal(SourcePropertyName))
             .Append(", @value = ").Append(SqlIdentifier.Literal(description))

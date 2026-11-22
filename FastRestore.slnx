@@ -7,5 +7,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/FastRestore.Core.Tests/FastRestore.Core.Tests.csproj" />
+    <Project Path="tests/FastRestore.UI.Smoke/FastRestore.UI.Smoke.csproj" />
   </Folder>
 </Solution>

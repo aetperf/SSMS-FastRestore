@@ -23,7 +23,11 @@ directory given in `FASTRESTORE_SSMS_IDE`); without SSMS they are skipped. Run t
 .\scripts\install-local.ps1 -Uninstall
 ```
 
-Then in SSMS: right-click a table in Object Explorer → **FastRestore** → **Restore table from backup...** The
+`.\scripts\ui-smoke.ps1` opens both wizards outside SSMS with a simulated backend, walks every step and saves light and
+dark screenshots in `artifacts\ui-smoke` (needs a desktop session; run it after any UI change).
+
+Then in SSMS: right-click a table in Object Explorer → **FastRestore** → **Restore table from backup...**, or a
+database → **Restore tables from backup...** (the tables of the backup, several restored at once). The
 **Output** window has a **FastRestore** pane with the extension's log; FastTransfer logs go to
 `%LOCALAPPDATA%\FastRestore\logs`.
 
@@ -35,8 +39,9 @@ Then in SSMS: right-click a table in Object Explorer → **FastRestore** → **R
 |---|---|
 | FastTransfer.exe | `%FASTTRANSFER_HOME%\FastTransfer.exe`, then `C:\Program Files\FastTransfer\FastTransfer.exe` |
 | Licence file | `FastTransfer.lic` next to FastTransfer.exe (it must hold the ARPE ADBC DRIVER block) |
+| ArpeMSBackup driver (catalog) | the driver bundled with FastTransfer; set `arpemsbackup_adbc_driver.dll` 0.4.0+ to list the tables of a backup while FastTransfer bundles an older one |
 | Allow an unsigned FastTransfer | off; turn it on only for a development build of FastTransfer |
 | Expected publisher | empty; when set, the signer of FastTransfer.exe must contain it |
 
-Version 1 restores a table that still exists, with Windows authentication, from full and differential disk backups
-recorded in the local server's msdb.
+Version 1 restores tables (one from a table node, several from a database node, dropped ones included), with Windows
+authentication, from full and differential disk backups recorded in the local server's msdb.

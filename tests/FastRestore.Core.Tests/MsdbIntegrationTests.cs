@@ -55,6 +55,15 @@ public sealed class MsdbIntegrationTests
             {
                 Assert.NotNull(point.Directory);
                 Assert.All(point.Files, f => Assert.True(File.Exists(f), f));
+                Assert.False(string.IsNullOrEmpty(point.Set.SoftwareVersion));
+                Assert.NotNull(point.Set.StartDate);
+
+                using var command = new SqlCommand(BackupHistoryQuery.Files, connection);
+                command.Parameters.AddWithValue("@set", point.Set.SetId);
+                using var reader = command.ExecuteReader();
+                var files = new List<DatabaseFileRecord>();
+                while (reader.Read()) files.Add(BackupHistoryReader.ReadFile(reader));
+                Assert.Contains(files, f => f.FileType == 'D');
             }
 
             string reasons = string.Join(", ", points.Where(p => !p.IsRestorable).GroupBy(p => p.Reason).Select(g => $"{g.Key} {g.Count()}"));

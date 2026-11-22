@@ -143,6 +143,66 @@ public class SqlAndCommandTests
     }
 
     [Fact]
+    public void Bulk_batch_size_goes_in_the_target_connection_string()
+    {
+        var request = new FastTransferRequest
+        {
+            Point = Point(@"D:\Backups\Sales\s1.bak"),
+            SourceSchema = "dbo", SourceTable = "Orders",
+            TargetServer = @"localhost\SS2025", TargetDatabase = "Sales", TargetSchema = "dbo", TargetTable = "Orders_r",
+            LicensePath = @"C:\FT\FastTransfer.lic",
+        };
+
+        // Default: the discrete options, as before.
+        foreach (int? size in new int?[] { null, BulkBatch.Default })
+        {
+            request.BulkBatchSize = size;
+            var defaults = FastTransferCommand.Arguments(request).ToList();
+            Assert.Contains("--targettrusted", defaults);
+            Assert.DoesNotContain("--targetconnectstring", defaults);
+        }
+
+        request.BulkBatchSize = 250_000;
+        var args = FastTransferCommand.Arguments(request).ToList();
+        Assert.DoesNotContain("--targetserver", args);
+        Assert.DoesNotContain("--targettrusted", args);
+        Assert.Equal(
+            @"adbc.arpemssql.server=localhost\SS2025;adbc.arpemssql.database=Sales;adbc.arpemssql.trusted=true;adbc.arpemssql.encrypt=true;adbc.arpemssql.trust_server_cert=true;adbc.arpemssql.app_name=FastRestore;arpemssql.bulk_batch_size=250000",
+            args[args.IndexOf("--targetconnectstring") + 1]);
+        Assert.Equal("dbo", args[args.IndexOf("--targetschema") + 1]);
+        Assert.Equal("Sales", args[args.IndexOf("--targetdatabase") + 1]);
+    }
+
+    [Theory]
+    [InlineData("srv01,1433", "adbc.arpemssql.server=srv01;adbc.arpemssql.port=1433;")]
+    [InlineData("srv01:14330", "adbc.arpemssql.server=srv01;adbc.arpemssql.port=14330;")]
+    [InlineData("srv01", "adbc.arpemssql.server=srv01;adbc.arpemssql.database=")]
+    public void Target_server_forms(string server, string expectedStart) =>
+        Assert.StartsWith(expectedStart, AdbcMssqlTarget.ConnectString(server, "db", 5));
+
+    [Fact]
+    public void A_database_name_with_a_semicolon_is_quoted() =>
+        Assert.Contains("adbc.arpemssql.database=\"a;b\";", AdbcMssqlTarget.ConnectString("srv", "a;b", 5));
+
+    [Theory]
+    [InlineData("500000", 500_000)]
+    [InlineData("1 000 000", 1_000_000)]
+    [InlineData("1,048,576", 1_048_576)]
+    public void Batch_sizes(string text, int expected) => Assert.Equal(expected, BulkBatch.Parse(text, out _));
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-5")]
+    [InlineData("100000001")]
+    [InlineData("abc")]
+    [InlineData("")]
+    public void Bad_batch_sizes(string text)
+    {
+        Assert.Null(BulkBatch.Parse(text, out string? problem));
+        Assert.NotNull(problem);
+    }
+
+    [Fact]
     public void FastTransfer_refuses_a_file_name_with_a_semicolon()
     {
         var request = new FastTransferRequest { Point = Point(@"D:\b\a;b.bak"), SourceSchema = "dbo", SourceTable = "t", TargetTable = "t2" };

@@ -29,6 +29,9 @@ public sealed class FastTransferRequest
     public long? ExpectedRows { get; set; }
 
     public int Degree { get; set; } = -2;
+
+    /// <summary>Rows per INSERT BULK sub-batch of the target driver; null (or the default) keeps the driver's 1,000,000.</summary>
+    public int? BulkBatchSize { get; set; }
 }
 
 public static class FastTransferCommand
@@ -57,15 +60,33 @@ public static class FastTransferCommand
             "--sourceschema", request.SourceSchema,
             "--sourcetable", request.SourceTable,
             "--targetconnectiontype", "adbc_mssql",
-            "--targetserver", request.TargetServer,
-            "--targettrusted",
-            "--targetdatabase", request.TargetDatabase,
+        };
+
+        // The driver sizes its sub-batches (--batchsize has no effect on an adbc_* target): another size goes in the
+        // target connection string, which then also carries the server, database and Windows logon.
+        if (request.BulkBatchSize is int batch && batch != BulkBatch.Default)
+        {
+            // --targetdatabase as well: not needed for the load (the connection string names the database), but it puts
+            // the database in the context of FastTransfer's log lines and its "Target Database" line.
+            arguments.AddRange(new[]
+            {
+                "--targetconnectstring", AdbcMssqlTarget.ConnectString(request.TargetServer, request.TargetDatabase, batch),
+                "--targetdatabase", request.TargetDatabase,
+            });
+        }
+        else
+        {
+            arguments.AddRange(new[] { "--targetserver", request.TargetServer, "--targettrusted", "--targetdatabase", request.TargetDatabase });
+        }
+
+        arguments.AddRange(new[]
+        {
             "--targetschema", request.TargetSchema,
             "--targettable", request.TargetTable,
             "--loadmode", "Truncate",
             "--mapmethod", "Name",
             "--method", parallel ? "Physical" : "None",
-        };
+        });
         if (parallel) arguments.AddRange(new[] { "--degree", request.Degree.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         arguments.AddRange(new[]
         {

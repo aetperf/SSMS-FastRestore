@@ -11,6 +11,7 @@ using FastRestore.Core;
 using FastRestore.Core.Backups;
 using FastRestore.Core.Engine;
 using FastRestore.Core.FastTransfer;
+using FastRestore.Core.Restore;
 using FastRestore.Core.Sql;
 using FastRestore.UI;
 using Microsoft.VisualStudio.Shell;
@@ -25,6 +26,7 @@ internal sealed class RestoreBackend : IRestoreBackend
     private readonly Package _package;
     private readonly OutputLog _log;
     private readonly string _engine;
+    private readonly string? _catalogDriver;
 
     public RestoreBackend(ObjectExplorerNode node, NodeConnection? connection, OptionsPage options, Package package, OutputLog log)
     {
@@ -33,11 +35,11 @@ internal sealed class RestoreBackend : IRestoreBackend
         _package = package;
         _log = log;
         _engine = Path.Combine(Path.GetDirectoryName(typeof(RestoreBackend).Assembly.Location)!, "Engine", "FastRestore.Engine.exe");
-        TargetServer = ServerNames.ForFastTransfer(connection?.ServerName ?? node.Server ?? string.Empty);
-        TargetDatabase = node.Database ?? string.Empty;
+        Source = new RestoreTarget(connection?.ServerName ?? node.Server ?? string.Empty, node.Database ?? string.Empty);
         LogDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FastRestore", "logs");
 
         FastTransfer = FastTransferInstallation.Inspect(options.ResolveFastTransferPath(), NullIfEmpty(options.LicensePath), File.Exists, FileVersion);
+        _catalogDriver = NullIfEmpty(options.CatalogDriverPath);
         SetupProblem = FindSetupProblem(options);
     }
 
@@ -45,9 +47,16 @@ internal sealed class RestoreBackend : IRestoreBackend
 
     public FastTransferInstallation? FastTransfer { get; }
 
-    public string TargetServer { get; }
+    public RestoreTarget Source { get; }
 
-    public string TargetDatabase { get; }
+    /// <summary>The source database of the Object Explorer node: the live table is read there.</summary>
+    private string SourceDatabase => Source.Database;
+
+    /// <summary>
+    /// A connection to the target: the node's own when the instance is the same, otherwise the same connection settings
+    /// on the other instance with Windows authentication (the only one FastRestore supports for now).
+    /// </summary>
+    private NodeConnection ConnectionTo(string server) => Source.SameServer(server) ? Connection : Connection.OnServer(server);
 
     public string LogDirectory { get; }
 
@@ -55,9 +64,7 @@ internal sealed class RestoreBackend : IRestoreBackend
 
     private string? FindSetupProblem(OptionsPage options)
     {
-        if (_node.Kind != NodeKind.Table)
-            return "Restoring tables from a database needs the list of the tables in the backup, which the ArpeMSBackup driver does not provide yet " +
-                   "(aetperf/ArpeMSBackup#68). For now, right-click the table to restore (it must still exist in the database).";
+        if (_node.Kind is not (NodeKind.Table or NodeKind.Database)) return "Right-click a table or a database.";
 
         if (_connection is null) return "The connection of this Object Explorer node cannot be read.";
 
@@ -73,6 +80,7 @@ internal sealed class RestoreBackend : IRestoreBackend
         if (!signed) _log.Write($"Warning: {FastTransfer.Executable} is not signed; allowed by the FastRestore options.");
 
         if (!File.Exists(_engine)) return $"FastRestore.Engine.exe not found ({_engine}): reinstall FastRestore.";
+        if (_catalogDriver is not null && !File.Exists(_catalogDriver)) return $"The ArpeMSBackup driver set in the FastRestore options is not found: {_catalogDriver}.";
         return null;
     }
 
@@ -114,10 +122,10 @@ internal sealed class RestoreBackend : IRestoreBackend
         }
     }
 
-    public async Task<bool> ObjectExistsAsync(string schema, string name, CancellationToken cancellationToken)
+    public async Task<bool> ObjectExistsAsync(RestoreTarget target, string schema, string name, CancellationToken cancellationToken)
     {
         var parameters = new Dictionary<string, object?> { ["@schema"] = schema, ["@name"] = name };
-        object? count = await Connection.ExecuteScalarAsync(TableDdl.ObjectExists, TargetDatabase, cancellationToken, parameters).ConfigureAwait(false);
+        object? count = await ConnectionTo(target.Server).ExecuteScalarAsync(TableDdl.ObjectExists, target.Database, cancellationToken, parameters).ConfigureAwait(false);
         return Convert.ToInt32(count) > 0;
     }
 
@@ -125,7 +133,7 @@ internal sealed class RestoreBackend : IRestoreBackend
     {
         const string sql = "SELECT SUM(p.rows) FROM sys.partitions AS p WHERE p.object_id = OBJECT_ID(@name) AND p.index_id IN (0, 1);";
         var parameters = new Dictionary<string, object?> { ["@name"] = SqlIdentifier.Quote(schema, table) };
-        object? rows = await Connection.ExecuteScalarAsync(sql, TargetDatabase, cancellationToken, parameters).ConfigureAwait(false);
+        object? rows = await Connection.ExecuteScalarAsync(sql, SourceDatabase, cancellationToken, parameters).ConfigureAwait(false);
         return rows is null ? null : Convert.ToInt64(rows);
     }
 
@@ -134,10 +142,10 @@ internal sealed class RestoreBackend : IRestoreBackend
         var parameters = new Dictionary<string, object?> { ["@name"] = SqlIdentifier.Quote(schema, table) };
         return await Connection.QueryAsync(ComputedColumns.LiveColumnsQuery, parameters,
             r => new LiveColumn(r.GetString(0), r.GetBoolean(1), r.GetBoolean(2), r.IsDBNull(3) ? null : r.GetString(3)),
-            TargetDatabase, cancellationToken).ConfigureAwait(false);
+            SourceDatabase, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<SchemaResult> ReadBackupSchemaAsync(RestorePoint point, string schema, string table, CancellationToken cancellationToken)
+    public async Task<SchemaResult> ReadBackupSchemaAsync(RestorePoint point, string schema, string table, IProgress<IndexProgress>? progress, CancellationToken cancellationToken)
     {
         var arguments = new List<string>
         {
@@ -152,7 +160,7 @@ internal sealed class RestoreBackend : IRestoreBackend
         _log.Write($"Reading {schema}.{table} from {string.Join(", ", point.Files)}.");
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
-        int code = await RunProcessAsync(_engine, arguments, line => stdout.AppendLine(line), line => stderr.AppendLine(line), cancellationToken).ConfigureAwait(false);
+        int code = await RunProcessAsync(_engine, arguments, line => stdout.AppendLine(line), line => EngineError(line, stderr, progress), cancellationToken).ConfigureAwait(false);
         try
         {
             SchemaResult result = SchemaResult.FromJson(stdout.ToString().Trim());
@@ -167,7 +175,75 @@ internal sealed class RestoreBackend : IRestoreBackend
         }
     }
 
-    public Task ExecuteSqlAsync(string sql, CancellationToken cancellationToken) => Connection.ExecuteAsync(sql, TargetDatabase, cancellationToken);
+    public async Task<TablesResult> ListBackupTablesAsync(RestorePoint point, IProgress<IndexProgress>? progress, CancellationToken cancellationToken)
+    {
+        string driver = _catalogDriver ?? FastTransfer!.DriverPath!;
+        var arguments = new List<string>
+        {
+            "tables",
+            "--driver", driver,
+            "--license", FastTransfer!.LicensePath!,
+            "--dir", point.Directory!,
+            "--files", string.Join(";", point.Files.Select(Path.GetFileName)),
+        };
+        _log.Write($"Listing the tables of {string.Join(", ", point.Files)} with {driver}.");
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        int code = await RunProcessAsync(_engine, arguments, line => stdout.AppendLine(line), line => EngineError(line, stderr, progress), cancellationToken).ConfigureAwait(false);
+        TablesResult result;
+        try
+        {
+            result = TablesResult.FromJson(stdout.ToString().Trim());
+        }
+        catch (Exception)
+        {
+            result = new TablesResult { Ok = false, Error = $"FastRestore.Engine failed (exit code {code}). {stderr.ToString().Trim()}" };
+        }
+
+        if (!result.Ok)
+        {
+            // A driver older than 0.4.0 has no catalog: say which one was used and which option fixes it.
+            if (result.NeedsNewerDriver)
+                result.Error += $" Driver used: {driver}{(_catalogDriver is null ? " (the one bundled with FastTransfer)" : string.Empty)}." +
+                                " In Tools > Options > FastRestore > General, set \"ArpeMSBackup driver (catalog)\" to arpemsbackup_adbc_driver.dll 0.4.0 or later.";
+            _log.Write($"Engine ({code}): {result.Error}");
+        }
+        else
+        {
+            _log.Write($"{result.Tables?.Length ?? 0} table(s) in the backup (version {result.BackupFinishDate}).");
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyList<DatabaseFileRecord>> BackupFilesAsync(BackupSetRecord set, CancellationToken cancellationToken)
+    {
+        var parameters = new Dictionary<string, object?> { ["@set"] = set.SetId };
+        return await Connection.QueryAsync(BackupHistoryQuery.Files, parameters, BackupHistoryReader.ReadFile, "msdb", cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ExistingObject>> ExistingObjectsAsync(RestoreTarget target, CancellationToken cancellationToken) =>
+        await ConnectionTo(target.Server).QueryAsync(RestoreTargets.ExistingObjectsQuery, new Dictionary<string, object?>(),
+            r => new ExistingObject(r.GetString(0), r.GetString(1), Convert.ToInt32(r.GetValue(2)) == 1), target.Database, cancellationToken).ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<string>> ListDatabasesAsync(string server, CancellationToken cancellationToken) =>
+        await ConnectionTo(server).QueryAsync(RestoreTarget.DatabasesQuery, new Dictionary<string, object?>(), r => r.GetString(0), "master", cancellationToken).ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<string>> ListFilegroupsAsync(RestoreTarget target, CancellationToken cancellationToken) =>
+        await ConnectionTo(target.Server).QueryAsync(TableStorage.FilegroupsQuery, new Dictionary<string, object?>(), r => r.GetString(0), target.Database, cancellationToken).ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<string>> ListSchemasAsync(RestoreTarget target, CancellationToken cancellationToken) =>
+        await ConnectionTo(target.Server).QueryAsync(RestoreTarget.SchemasQuery, new Dictionary<string, object?>(), r => r.GetString(0), target.Database, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>A line of the engine's stderr: its indexing progress, or an error kept for the message.</summary>
+    private static void EngineError(string line, StringBuilder stderr, IProgress<IndexProgress>? progress)
+    {
+        IndexProgress? indexing = IndexProgress.TryParse(line);
+        if (indexing is not null) progress?.Report(indexing);
+        else lock (stderr) stderr.AppendLine(line);
+    }
+
+    public Task ExecuteSqlAsync(RestoreTarget target, string sql, CancellationToken cancellationToken) => ConnectionTo(target.Server).ExecuteAsync(sql, target.Database, cancellationToken);
 
     public async Task<int> RunFastTransferAsync(IReadOnlyList<string> arguments, string logFile, Action<string> output, CancellationToken cancellationToken)
     {

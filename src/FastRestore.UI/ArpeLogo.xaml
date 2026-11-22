@@ -1,0 +1,13 @@
+<UserControl x:Class="FastRestore.UI.ArpeLogo"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
+             Cursor="Hand" ToolTip="arpe.io" Background="Transparent"
+             AutomationProperties.Name="arpe.io" Focusable="True">
+  <!-- The ARPE logo (white artwork) used as a mask, painted with the text color of the theme: dark on light, light on dark. -->
+  <Rectangle Width="44" Height="35" Fill="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}">
+    <Rectangle.OpacityMask>
+      <ImageBrush ImageSource="/FastRestore.UI;component/Assets/arpe-logo.png" Stretch="Uniform" />
+    </Rectangle.OpacityMask>
+  </Rectangle>
+</UserControl>

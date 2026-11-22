@@ -35,9 +35,10 @@ public static class RestoreNaming
         Token.Replace(suffixTemplate ?? string.Empty, m => restorePoint.ToString(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>The problem with this suffix, or null when it is usable.</summary>
-    public static string? CheckSuffix(string? suffixTemplate)
+    /// <param name="allowEmpty">An empty suffix keeps the source name: only when the target is another database.</param>
+    public static string? CheckSuffix(string? suffixTemplate, bool allowEmpty = false)
     {
-        if (string.IsNullOrWhiteSpace(suffixTemplate)) return "The suffix is empty.";
+        if (string.IsNullOrWhiteSpace(suffixTemplate)) return allowEmpty ? null : "The suffix is empty (it may be empty only when restoring into another database).";
         string expanded = ExpandSuffix(suffixTemplate!, new DateTime(2000, 1, 1));
         if (expanded.IndexOf('{') >= 0 || expanded.IndexOf('}') >= 0) return "Unknown token: use {yyyyMMdd}, {HHmm} or {yyyyMMdd_HHmm}.";
         if (!AllowedSuffix.IsMatch(expanded)) return "The suffix may only hold letters, digits and _ - $ # @.";
@@ -45,11 +46,11 @@ public static class RestoreNaming
     }
 
     /// <summary>The target table name, or the problem with it.</summary>
-    public static string? TargetName(string table, string suffixTemplate, DateTime restorePoint, out string? problem)
+    public static string? TargetName(string table, string suffixTemplate, DateTime restorePoint, out string? problem, bool allowEmptySuffix = false)
     {
-        problem = CheckSuffix(suffixTemplate);
+        problem = CheckSuffix(suffixTemplate, allowEmptySuffix);
         if (problem is not null) return null;
-        string name = table + ExpandSuffix(suffixTemplate, restorePoint);
+        string name = table + ExpandSuffix(suffixTemplate ?? string.Empty, restorePoint);
         if (name.Length > SqlIdentifier.MaxLength)
         {
             problem = $"The name is longer than {SqlIdentifier.MaxLength} characters.";

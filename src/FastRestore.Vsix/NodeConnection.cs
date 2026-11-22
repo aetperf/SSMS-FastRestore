@@ -50,6 +50,20 @@ internal sealed class NodeConnection
         return new NodeConnection(Read("ServerName") ?? string.Empty, integrated, Read("UserName"), Read("Authentication") ?? string.Empty, connectionString!);
     }
 
+    /// <summary>
+    /// The same connection settings (encryption, certificate trust, timeouts...) on another instance, with Windows
+    /// authentication: a SQL login's password is never carried to another server.
+    /// </summary>
+    public NodeConnection OnServer(string server)
+    {
+        var builder = new DbConnectionStringBuilder { ConnectionString = _connectionString };
+        builder["Data Source"] = server;
+        foreach (string key in new[] { "User ID", "UID", "Password", "PWD", "Authentication", "Initial Catalog", "Database" })
+            if (builder.ContainsKey(key)) builder.Remove(key);
+        builder["Integrated Security"] = true;
+        return new NodeConnection(server, integratedSecurity: true, userName: null, authentication: "Windows", builder.ConnectionString);
+    }
+
     /// <summary>Runs a query returning one value, in <paramref name="database"/> when given.</summary>
     public async Task<object?> ExecuteScalarAsync(string sql, string? database = null, CancellationToken cancellationToken = default, IReadOnlyDictionary<string, object?>? parameters = null)
     {

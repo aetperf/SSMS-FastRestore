@@ -15,4 +15,8 @@
     <ProjectReference Include="..\FastRestore.Core\FastRestore.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Resource Include="Assets\arpe-logo.png" />
+  </ItemGroup>
+
 </Project>
