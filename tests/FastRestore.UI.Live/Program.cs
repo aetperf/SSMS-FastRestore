@@ -104,7 +104,8 @@ internal static partial class Program
         Check(model.Error is null, "the tables are listed with the driver bundled with FastTransfer: " + model.Error);
         Check(model.TablesWarning is null, "table statistics are there (catalog of the 0.4.0 driver): " + model.TablesWarning);
 
-        string[] picks = { "Sales.SalesOrderDetail", "Sales.Customer", "Production.Product", "HumanResources.Employee", "Person.Person" };
+        // SalesOrderHeader: an all-NULL nvarchar column (Comment), loaded since ArpeMSSQL 0.8.3 (aetperf/ArpeMSSQL#270).
+        string[] picks = { "Sales.SalesOrderDetail", "Sales.SalesOrderHeader", "Sales.Customer", "Production.Product", "HumanResources.Employee", "Person.Person" };
         foreach (TableItem table in model.Tables.Where(t => picks.Contains(t.FullName))) table.IsPicked = true;
         Check(model.PickedCount == picks.Length, $"{picks.Length} tables picked");
         model.SelectedTable = model.Tables.First(t => t.FullName == "Sales.SalesOrderDetail");
