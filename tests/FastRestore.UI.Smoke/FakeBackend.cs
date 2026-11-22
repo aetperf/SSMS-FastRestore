@@ -125,7 +125,7 @@ internal sealed class FakeBackend : IRestoreBackend
             {
                 Ok = false,
                 NeedsNewerDriver = true,
-                Error = "This ArpeMSBackup driver cannot list the tables of a backup: it has no catalog ([ArpeMSBackup] table arpemsbackup.table_stats not found in the version read (full backup AdventureWorks2025_src.bak, set 1)). ArpeMSBackup 0.4.0 or later is needed. Driver used: C:\\FT\\runtimes\\win-x64\\native\\arpemsbackup_adbc_driver.dll (the one bundled with FastTransfer). In Tools > Options > FastRestore > General, set \"ArpeMSBackup driver (catalog)\" to arpemsbackup_adbc_driver.dll 0.4.0 or later.",
+                Error = "This ArpeMSBackup driver cannot list the tables of a backup: it has no catalog ([ArpeMSBackup] table arpemsbackup.table_stats not found in the version read (full backup AdventureWorks2025_src.bak, set 1)). ArpeMSBackup 0.4.0 or later is needed. Driver used: C:\\FT\\runtimes\\win-x64\\native\\arpemsbackup_adbc_driver.dll, bundled with C:\\FT\\FastTransfer.exe. FastRestore needs a FastTransfer that bundles ArpeMSBackup 0.4.0 or later: update FastTransfer, or set FastTransfer.exe in the FastRestore options to a newer one.",
             };
         }
 

@@ -27,7 +27,6 @@ internal sealed class RestoreBackend : IRestoreBackend
     private readonly Package _package;
     private readonly OutputLog _log;
     private readonly string _engine;
-    private readonly string? _catalogDriver;
 
     public RestoreBackend(ObjectExplorerNode node, NodeConnection? connection, OptionsPage options, Package package, OutputLog log)
     {
@@ -40,7 +39,6 @@ internal sealed class RestoreBackend : IRestoreBackend
         LogDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FastRestore", "logs");
 
         FastTransfer = FastTransferInstallation.Inspect(options.ResolveFastTransferPath(), NullIfEmpty(options.LicensePath), File.Exists, FileVersion);
-        _catalogDriver = NullIfEmpty(options.CatalogDriverPath);
         SetupProblem = FindSetupProblem(options);
     }
 
@@ -81,7 +79,6 @@ internal sealed class RestoreBackend : IRestoreBackend
         if (!signed) _log.Write($"Warning: {FastTransfer.Executable} is not signed; allowed by the FastRestore options.");
 
         if (!File.Exists(_engine)) return $"FastRestore.Engine.exe not found ({_engine}): reinstall FastRestore.";
-        if (_catalogDriver is not null && !File.Exists(_catalogDriver)) return $"The ArpeMSBackup driver set in the FastRestore options is not found: {_catalogDriver}.";
         return null;
     }
 
@@ -178,7 +175,7 @@ internal sealed class RestoreBackend : IRestoreBackend
 
     public async Task<TablesResult> ListBackupTablesAsync(RestorePoint point, IProgress<IndexProgress>? progress, CancellationToken cancellationToken)
     {
-        string driver = _catalogDriver ?? FastTransfer!.DriverPath!;
+        string driver = FastTransfer!.DriverPath!;
         var arguments = new List<string>
         {
             "tables",
@@ -203,10 +200,10 @@ internal sealed class RestoreBackend : IRestoreBackend
 
         if (!result.Ok)
         {
-            // A driver older than 0.4.0 has no catalog: say which one was used and which option fixes it.
+            // A driver older than 0.4.0 has no catalog: the FastTransfer installed is too old.
             if (result.NeedsNewerDriver)
-                result.Error += $" Driver used: {driver}{(_catalogDriver is null ? " (the one bundled with FastTransfer)" : string.Empty)}." +
-                                " In Tools > Options > FastRestore > General, set \"ArpeMSBackup driver (catalog)\" to arpemsbackup_adbc_driver.dll 0.4.0 or later.";
+                result.Error += $" Driver used: {driver}, bundled with {FastTransfer.Executable}." +
+                                " FastRestore needs a FastTransfer that bundles ArpeMSBackup 0.4.0 or later: update FastTransfer, or set FastTransfer.exe in the FastRestore options to a newer one.";
             _log.Write($"Engine ({code}): {result.Error}");
         }
         else

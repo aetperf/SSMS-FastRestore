@@ -14,6 +14,7 @@ using FastRestore.Core.Sql;
 using FastRestore.UI;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
+using Task = System.Threading.Tasks.Task; // the SDK 15 (SSMS 20 build) also has Microsoft.VisualStudio.Shell.Task
 
 namespace FastRestore.UI.Smoke;
 
@@ -33,7 +34,7 @@ internal static partial class Program
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         BusyViewModel.ProgressDelay = TimeSpan.FromSeconds(1);
-        Palette(app.Resources, _theme == "dark");
+        Palette(app.Resources, _theme);
         app.DispatcherUnhandledException += (_, e) =>
         {
             Failures.Add("Unhandled on the UI thread: " + e.Exception);
@@ -99,7 +100,7 @@ internal static partial class Program
         model.Tables.First(t => t.Name == "PriceLists").IsPicked = true;
         await Task.Delay(100);
         Check(restore.IsEnabled, "Restore to Database is on once a table is picked");
-        Check(restore.Background is SolidColorBrush blue && blue.Color == ((SolidColorBrush)Application.Current.Resources[CommonControlsColors.ButtonDefaultBrushKey]).Color,
+        Check(restore.Background is SolidColorBrush blue && blue.Color == ((SolidColorBrush)Application.Current.Resources[Accent.Background]).Color,
             "Restore to Database is blue once a table is picked");
         model.Tables.First(t => t.Name == "PriceLists").IsPicked = false;
         model.SelectedTable = model.Tables.First(t => t.Name == "Orders");

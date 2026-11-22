@@ -136,7 +136,7 @@ En-tête des fenêtres : logo arpe.io (masque du logo peint à la couleur du tex
 
 La structure vient du catalogue du backup : colonnes stockées avec leur type, colonnes calculées non persistées avec leur définition **du backup** (donc aussi pour une table droppée). La version lue par le driver est comparée au point choisi avant tout chargement.
 
-**Driver** : FastTransfer 1.1 embarque ArpeMSBackup 0.3.1, sans catalogue. Option *ArpeMSBackup driver (catalog)* : le driver 0.4.0+ que le moteur charge pour lister les tables ; le transfert reste fait par FastTransfer avec son driver.
+**Driver** : le moteur liste les tables avec le driver ArpeMSBackup livré avec FastTransfer, qui doit être en 0.4.0 ou plus (catalogue) ; il n'y a pas d'option pour en désigner un autre. Avec un FastTransfer qui embarque un driver plus ancien, la liste échoue avec un message qui demande de mettre FastTransfer à jour.
 
 ### 3.3 Règles bloquantes
 

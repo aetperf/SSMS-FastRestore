@@ -18,10 +18,6 @@ public sealed class OptionsPage : DialogPage
     [Description("Full path of the FastTransfer licence (with its ADBC driver block). Empty: FastTransfer.lic next to FastTransfer.exe.")]
     public string LicensePath { get; set; } = string.Empty;
 
-    [Category("FastTransfer")]
-    [DisplayName("ArpeMSBackup driver (catalog)")]
-    [Description("Full path of arpemsbackup_adbc_driver.dll 0.4.0 or later, used to list the tables of a backup. Empty: the driver bundled with FastTransfer.")]
-    public string CatalogDriverPath { get; set; } = string.Empty;
 
     [Category("Security")]
     [DisplayName("Allow an unsigned FastTransfer")]

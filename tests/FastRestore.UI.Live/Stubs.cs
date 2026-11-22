@@ -31,8 +31,6 @@ internal sealed class OptionsPage
 
     public string LicensePath { get; set; } = string.Empty;
 
-    public string CatalogDriverPath { get; set; } = string.Empty;
-
     public bool AllowUnsignedFastTransfer { get; set; }
 
     public string ExpectedPublisher { get; set; } = string.Empty;

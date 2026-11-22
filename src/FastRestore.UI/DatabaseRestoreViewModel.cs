@@ -167,7 +167,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     public string? Error { get => _error; private set => Set(ref _error, value); }
 
-    /// <summary>The error is fixed in the FastRestore options (driver without catalog...).</summary>
+    /// <summary>The error is fixed in the FastRestore options (a FastTransfer whose driver has no catalog...).</summary>
     public bool NeedsOptions { get => _needsOptions; private set => Set(ref _needsOptions, value); }
 
     /// <summary>A warning about the tables listed (statistics missing...).</summary>

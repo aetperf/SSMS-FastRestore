@@ -14,6 +14,7 @@ using FastRestore.Core.Sql;
 using FastRestore.UI;
 using Microsoft.VisualStudio.PlatformUI;
 using Microsoft.VisualStudio.Shell;
+using Task = System.Threading.Tasks.Task; // the SDK 15 (SSMS 20 build) also has Microsoft.VisualStudio.Shell.Task
 
 namespace FastRestore.UI.Smoke;
 
@@ -83,34 +84,40 @@ internal static partial class Program
         encoder.Save(file);
     }
 
-    /// <summary>The VS theme keys the UI uses, with the colors of the light or dark theme.</summary>
-    private static void Palette(ResourceDictionary resources, bool dark)
+    /// <summary>
+    /// The VS theme keys the UI uses, with the colors of the light, dark or blue theme. The blue column is the SSMS 20
+    /// default theme (VS 2017 Blue, read from its ShellColors.pkgdef): a navy EnvironmentBackground around white tool
+    /// windows, a grey default button with a blue border. System colors (highlight, info) keep the light values.
+    /// </summary>
+    private static void Palette(ResourceDictionary resources, string theme)
     {
-        void Brush(object key, string light, string darkColor) => resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? darkColor : light));
-        Brush(EnvironmentColors.ToolWindowBackgroundBrushKey, "#FFFFFF", "#1F1F1F");
-        Brush(EnvironmentColors.ToolWindowTextBrushKey, "#1E1E1E", "#F1F1F1");
-        Brush(EnvironmentColors.ToolWindowBorderBrushKey, "#CCCEDB", "#3F3F46");
-        Brush(EnvironmentColors.EnvironmentBackgroundBrushKey, "#EAF2FB", "#2D2D30");
-        Brush(EnvironmentColors.ComboBoxBackgroundBrushKey, "#FFFFFF", "#333337");
-        Brush(EnvironmentColors.ComboBoxTextBrushKey, "#1E1E1E", "#F1F1F1");
-        Brush(EnvironmentColors.ComboBoxBorderBrushKey, "#CCCEDB", "#434346");
-        Brush(EnvironmentColors.SystemHighlightBrushKey, "#0078D7", "#264F78");
+        void Brush(object key, string light, string dark, string? blue = null) =>
+            resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(theme switch { "dark" => dark, "blue" => blue ?? light, _ => light }));
+        Brush(EnvironmentColors.ToolWindowBackgroundBrushKey, "#FFFFFF", "#1F1F1F", "#FFFFFF");
+        Brush(EnvironmentColors.ToolWindowTextBrushKey, "#1E1E1E", "#F1F1F1", "#000000");
+        Brush(EnvironmentColors.ToolWindowBorderBrushKey, "#CCCEDB", "#3F3F46", "#8E9BBC");
+        Brush(EnvironmentColors.EnvironmentBackgroundBrushKey, "#EAF2FB", "#2D2D30", "#293955");
+        Brush(EnvironmentColors.CommandBarGradientBeginBrushKey, "#EAF2FB", "#2D2D30", "#CFD6E5");
+        Brush(EnvironmentColors.ComboBoxBackgroundBrushKey, "#FFFFFF", "#333337", "#FCFCFC");
+        Brush(EnvironmentColors.ComboBoxTextBrushKey, "#1E1E1E", "#F1F1F1", "#000000");
+        Brush(EnvironmentColors.ComboBoxBorderBrushKey, "#CCCEDB", "#434346", "#BDC5D8");
+        Brush(EnvironmentColors.SystemHighlightBrushKey, "#0078D7", "#0078D7"); // a Windows color, whatever the theme: the accent
         Brush(EnvironmentColors.SystemHighlightTextBrushKey, "#FFFFFF", "#FFFFFF");
-        Brush(CommonControlsColors.ButtonBrushKey, "#ECECF0", "#3F3F46");
-        Brush(CommonControlsColors.ButtonTextBrushKey, "#1E1E1E", "#F1F1F1");
-        Brush(CommonControlsColors.ButtonBorderBrushKey, "#CCCEDB", "#555555");
-        Brush(CommonControlsColors.ButtonDefaultBrushKey, "#0078D4", "#0E639C");
-        Brush(CommonControlsColors.ButtonDefaultTextBrushKey, "#FFFFFF", "#FFFFFF");
-        Brush(CommonControlsColors.ButtonBorderDefaultBrushKey, "#0078D4", "#1C97EA");
-        Brush(CommonControlsColors.ButtonHoverBrushKey, "#E0E3E6", "#505057");
-        Brush(CommonControlsColors.ButtonHoverTextBrushKey, "#1E1E1E", "#F1F1F1");
-        Brush(CommonControlsColors.ButtonBorderHoverBrushKey, "#0078D4", "#1C97EA");
-        Brush(CommonControlsColors.ButtonPressedBrushKey, "#CCE4F7", "#264F78");
-        Brush(CommonControlsColors.ButtonPressedTextBrushKey, "#1E1E1E", "#FFFFFF");
-        Brush(CommonControlsColors.ButtonBorderPressedBrushKey, "#0078D4", "#1C97EA");
-        Brush(CommonControlsColors.ButtonDisabledBrushKey, "#F3F3F3", "#2D2D30");
-        Brush(CommonControlsColors.ButtonDisabledTextBrushKey, "#A2A4A5", "#6D6D6D");
-        Brush(CommonControlsColors.ButtonBorderDisabledBrushKey, "#CCCEDB", "#3F3F46");
+        Brush(CommonControlsColors.ButtonBrushKey, "#ECECF0", "#3F3F46", "#ECECF0");
+        Brush(CommonControlsColors.ButtonTextBrushKey, "#1E1E1E", "#F1F1F1", "#1E1E1E");
+        Brush(CommonControlsColors.ButtonBorderBrushKey, "#CCCEDB", "#555555", "#ACACAC");
+        Brush(CommonControlsColors.ButtonDefaultBrushKey, "#ECECF0", "#3F3F46", "#ECECF0"); // grey, as in the real themes: not the accent
+        Brush(CommonControlsColors.ButtonDefaultTextBrushKey, "#1E1E1E", "#F1F1F1", "#1E1E1E");
+        Brush(CommonControlsColors.ButtonBorderDefaultBrushKey, "#0078D4", "#1C97EA", "#3399FF");
+        Brush(CommonControlsColors.ButtonHoverBrushKey, "#E0E3E6", "#505057", "#C9DEF5");
+        Brush(CommonControlsColors.ButtonHoverTextBrushKey, "#1E1E1E", "#F1F1F1", "#1E1E1E");
+        Brush(CommonControlsColors.ButtonBorderHoverBrushKey, "#0078D4", "#1C97EA", "#3399FF");
+        Brush(CommonControlsColors.ButtonPressedBrushKey, "#CCE4F7", "#264F78", "#007ACC");
+        Brush(CommonControlsColors.ButtonPressedTextBrushKey, "#1E1E1E", "#FFFFFF", "#FFFFFF");
+        Brush(CommonControlsColors.ButtonBorderPressedBrushKey, "#0078D4", "#1C97EA", "#007ACC");
+        Brush(CommonControlsColors.ButtonDisabledBrushKey, "#F3F3F3", "#2D2D30", "#F5F5F5");
+        Brush(CommonControlsColors.ButtonDisabledTextBrushKey, "#A2A4A5", "#6D6D6D", "#A2A4A5");
+        Brush(CommonControlsColors.ButtonBorderDisabledBrushKey, "#CCCEDB", "#3F3F46", "#CCCEDB");
         Brush(VsBrushes.InfoBackgroundKey, "#FFF8DC", "#3A3A22");
         Brush(VsBrushes.InfoTextKey, "#1E1E1E", "#F1F1F1");
         Brush(VsBrushes.ActiveBorderKey, "#999999", "#666666");

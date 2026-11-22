@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
-                    xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0">
+                    xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
+                    xmlns:local="clr-namespace:FastRestore.UI">
   <!-- Colors of the SSMS theme (light, dark, blue): every brush is a DynamicResource on a VS key. -->
 
   <SolidColorBrush x:Key="FR.Restorable" Color="#2E9E4F" />
@@ -14,9 +15,11 @@
     <Setter Property="Opacity" Value="0.7" />
   </Style>
 
-  <!-- Header card, as the backup summary of the database restore. -->
+  <!-- Header card, as the backup summary of the database restore. CommandBarGradientBegin, not EnvironmentBackground:
+       the same color in every SSMS 22 theme and in the SSMS 20 light and dark themes, but light blue (#CFD6E5) in the
+       SSMS 20 blue theme, where EnvironmentBackground is the dark navy (#293955) of the frame around the windows. -->
   <Style x:Key="FR.Card" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.EnvironmentBackgroundBrushKey}}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.CommandBarGradientBeginBrushKey}}" />
     <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="4" />
@@ -24,14 +27,14 @@
   </Style>
 
   <Style x:Key="FR.Badge" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultBrushKey}}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static local:Accent.Background}}" />
     <Setter Property="CornerRadius" Value="9" />
     <Setter Property="Padding" Value="8,1" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
   <Style x:Key="FR.BadgeText" TargetType="TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultTextBrushKey}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static local:Accent.Text}}" />
     <Setter Property="FontSize" Value="11" />
   </Style>
 
@@ -72,12 +75,12 @@
     </Style.Triggers>
   </Style>
 
-  <!-- The blue button of the page ("Restore to Database...", "Restore"): blue as soon as it can be used. -->
+  <!-- The blue button of the page ("Restore to Database...", "Restore"): blue as soon as it can be used (Accent). -->
   <Style x:Key="FR.AccentButton" TargetType="Button">
     <Setter Property="Template" Value="{StaticResource FR.ButtonTemplate}" />
-    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultBrushKey}}" />
-    <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonDefaultTextBrushKey}}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:CommonControlsColors.ButtonBorderDefaultBrushKey}}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static local:Accent.Background}}" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static local:Accent.Text}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static local:Accent.Border}}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Padding" Value="12,4" />
     <Setter Property="MinHeight" Value="26" />
@@ -125,9 +128,9 @@
   </Style>
 
   <!-- Grids. -->
-  <!-- Column headers: the light blue of the cards, so the grids read like the backup card above them. -->
+  <!-- Column headers: the color of the cards (see FR.Card), so the grids read like the backup card above them. -->
   <Style x:Key="FR.GridHeader" TargetType="DataGridColumnHeader">
-    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.EnvironmentBackgroundBrushKey}}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.CommandBarGradientBeginBrushKey}}" />
     <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
     <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
     <Setter Property="BorderThickness" Value="0,0,0,1" />

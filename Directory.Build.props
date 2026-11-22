@@ -21,7 +21,7 @@
     <!-- Each generation has its own bin\ and obj\ subfolders: no project compiles what another build generated. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(SsmsTarget)' != '22' and ('$(MSBuildProjectName)' == 'FastRestore.UI' or '$(MSBuildProjectName)' == 'FastRestore.Vsix')">
+  <PropertyGroup Condition="'$(SsmsTarget)' != '22' and ('$(MSBuildProjectName)' == 'FastRestore.UI' or '$(MSBuildProjectName)' == 'FastRestore.Vsix' or '$(MSBuildProjectName)' == 'FastRestore.UI.Smoke')">
     <BaseOutputPath>bin\ssms$(SsmsTarget)\</BaseOutputPath>
     <BaseIntermediateOutputPath>obj\ssms$(SsmsTarget)\</BaseIntermediateOutputPath>
   </PropertyGroup>

@@ -79,7 +79,7 @@ public sealed class TablesResult
     [DataMember(Name = "statsMissing", Order = 7, EmitDefaultValue = false)]
     public bool StatsMissing { get; set; }
 
-    /// <summary>The driver has no catalog (older than 0.4.0): the option "ArpeMSBackup driver (catalog)" fixes it.</summary>
+    /// <summary>The driver has no catalog (older than 0.4.0): FastTransfer must be updated, or the option FastTransfer.exe set to a newer one.</summary>
     [DataMember(Name = "needsNewerDriver", Order = 8, EmitDefaultValue = false)]
     public bool NeedsNewerDriver { get; set; }
 

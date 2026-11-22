@@ -13,7 +13,7 @@ using FastRestore.Vsix;
 namespace FastRestore.UI.Smoke;
 
 /// <summary>
-/// <c>FastRestore.UI.Live.exe &lt;output&gt; &lt;theme&gt; &lt;server&gt; &lt;database&gt; &lt;FastTransfer.exe&gt; &lt;licence&gt; [catalog driver]</c>:
+/// <c>FastRestore.UI.Live.exe &lt;output&gt; &lt;theme&gt; &lt;server&gt; &lt;database&gt; &lt;FastTransfer.exe&gt; &lt;licence&gt;</c>:
 /// restores real tables through the extension's backend and saves a PNG of each step; <c>result-live.txt</c> lists the
 /// checks that failed, <c>restored.txt</c> the tables created.
 /// </summary>
@@ -38,14 +38,13 @@ internal static partial class Program
         {
             FastTransferPath = args[4],
             LicensePath = args[5],
-            CatalogDriverPath = args.Length > 6 ? args[6] : string.Empty,
             AllowUnsignedFastTransfer = true,
         };
         Directory.CreateDirectory(_output);
         _log = new OutputLog(Path.Combine(_output, "output-pane.txt"));
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        Palette(app.Resources, _theme == "dark");
+        Palette(app.Resources, _theme);
         app.DispatcherUnhandledException += (_, e) =>
         {
             Failures.Add("Unhandled on the UI thread: " + e.Exception);
@@ -84,8 +83,7 @@ internal static partial class Program
             Authentication = "ActiveDirectoryIntegrated",
         })!;
         var backend = new RestoreBackend(node, connection, _options, null!, _log);
-        _log.Write($"FastTransfer {backend.FastTransfer?.Executable} {backend.FastTransfer?.Version}; driver {backend.FastTransfer?.DriverPath}; " +
-                   $"catalog driver option: {(string.IsNullOrEmpty(_options.CatalogDriverPath) ? "(empty)" : _options.CatalogDriverPath)}");
+        _log.Write($"FastTransfer {backend.FastTransfer?.Executable} {backend.FastTransfer?.Version}; driver {backend.FastTransfer?.DriverPath}");
         Check(backend.SetupProblem is null, "no setup problem: " + backend.SetupProblem);
         return backend;
     }
