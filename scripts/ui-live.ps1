@@ -14,6 +14,7 @@ param(
     [Parameter(Mandatory)] [string] $License,
     [string] $Server = 'localhost\SS2025',
     [string] $Database = 'AdventureWorks2025',
+    [string] $Suffix = '',
     [ValidateSet('light', 'dark', 'blue')] [string[]] $Theme = @('light'),
     [string] $Output = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\ui-live')
 )
@@ -30,6 +31,7 @@ New-Item -ItemType Directory -Force $Output | Out-Null
 $failed = $false
 foreach ($t in $Theme) {
     $arguments = @("`"$Output`"", $t, $Server, $Database, "`"$FastTransfer`"", "`"$License`"")
+    if ($Suffix) { $arguments += "`"$Suffix`"" }
     $process = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
     $result = Get-Content (Join-Path $Output 'result-live.txt') -Raw
     Write-Host "[$t] exit $($process.ExitCode): $result"

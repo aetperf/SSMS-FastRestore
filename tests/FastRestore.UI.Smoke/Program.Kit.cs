@@ -85,7 +85,8 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// The VS theme keys the UI uses, with the colors of the light, dark or blue theme. The blue column is the SSMS 20
+    /// The VS theme keys the UI uses, with the colors of the light, dark or blue theme. The light column is SSMS 22 Light,
+    /// sampled on a screenshot of FastRestore in it (2026-11-22: window #F7FAFC, selection #006CBE, buttons #ECECF0). The blue column is the SSMS 20
     /// default theme (VS 2017 Blue, read from its ShellColors.pkgdef): a navy EnvironmentBackground around white tool
     /// windows, a grey default button with a blue border. System colors (highlight, info) keep the light values.
     /// </summary>
@@ -93,15 +94,15 @@ internal static partial class Program
     {
         void Brush(object key, string light, string dark, string? blue = null) =>
             resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(theme switch { "dark" => dark, "blue" => blue ?? light, _ => light }));
-        Brush(EnvironmentColors.ToolWindowBackgroundBrushKey, "#FFFFFF", "#1F1F1F", "#FFFFFF");
+        Brush(EnvironmentColors.ToolWindowBackgroundBrushKey, "#F7FAFC", "#1F1F1F", "#FFFFFF");
         Brush(EnvironmentColors.ToolWindowTextBrushKey, "#1E1E1E", "#F1F1F1", "#000000");
         Brush(EnvironmentColors.ToolWindowBorderBrushKey, "#CCCEDB", "#3F3F46", "#8E9BBC");
-        Brush(EnvironmentColors.EnvironmentBackgroundBrushKey, "#EAF2FB", "#2D2D30", "#293955");
-        Brush(EnvironmentColors.CommandBarGradientBeginBrushKey, "#EAF2FB", "#2D2D30", "#CFD6E5");
+        Brush(EnvironmentColors.EnvironmentBackgroundBrushKey, "#F7FAFC", "#2D2D30", "#293955");
+        Brush(EnvironmentColors.CommandBarGradientBeginBrushKey, "#F7FAFC", "#2D2D30", "#CFD6E5");
         Brush(EnvironmentColors.ComboBoxBackgroundBrushKey, "#FFFFFF", "#333337", "#FCFCFC");
         Brush(EnvironmentColors.ComboBoxTextBrushKey, "#1E1E1E", "#F1F1F1", "#000000");
         Brush(EnvironmentColors.ComboBoxBorderBrushKey, "#CCCEDB", "#434346", "#BDC5D8");
-        Brush(EnvironmentColors.SystemHighlightBrushKey, "#0078D7", "#0078D7"); // a Windows color, whatever the theme: the accent
+        Brush(EnvironmentColors.SystemHighlightBrushKey, "#006CBE", "#0078D7", "#0078D7"); // the accent; #006CBE in SSMS 22 light
         Brush(EnvironmentColors.SystemHighlightTextBrushKey, "#FFFFFF", "#FFFFFF");
         Brush(CommonControlsColors.ButtonBrushKey, "#ECECF0", "#3F3F46", "#ECECF0");
         Brush(CommonControlsColors.ButtonTextBrushKey, "#1E1E1E", "#F1F1F1", "#1E1E1E");

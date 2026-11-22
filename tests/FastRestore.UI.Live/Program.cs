@@ -13,13 +13,14 @@ using FastRestore.Vsix;
 namespace FastRestore.UI.Smoke;
 
 /// <summary>
-/// <c>FastRestore.UI.Live.exe &lt;output&gt; &lt;theme&gt; &lt;server&gt; &lt;database&gt; &lt;FastTransfer.exe&gt; &lt;licence&gt;</c>:
+/// <c>FastRestore.UI.Live.exe &lt;output&gt; &lt;theme&gt; &lt;server&gt; &lt;database&gt; &lt;FastTransfer.exe&gt; &lt;licence&gt; [suffix]</c>:
 /// restores real tables through the extension's backend and saves a PNG of each step; <c>result-live.txt</c> lists the
 /// checks that failed, <c>restored.txt</c> the tables created.
 /// </summary>
 internal static partial class Program
 {
-    private const string Suffix = "_live_{yyyyMMdd}";
+    /// <summary>The suffix of the restored tables; another one (the screenshots of the README) as the 7th argument.</summary>
+    private static string Suffix = "_live_{yyyyMMdd}";
 
     private static string _server = @"localhost\SS2025";
     private static string _database = "AdventureWorks2025";
@@ -34,6 +35,7 @@ internal static partial class Program
         _theme = args[1];
         _server = args[2];
         _database = args[3];
+        if (args.Length > 6 && args[6].Length > 0) Suffix = args[6];
         _options = new OptionsPage
         {
             FastTransferPath = args[4],
@@ -114,7 +116,7 @@ internal static partial class Program
         model.RestoreCommand.Execute(null);
         await Until(() => model.Step == DatabaseStep.Targets && !model.IsBusy && model.Targets.All(t => t.TargetName.Length > 0), "the target names are checked", 60);
         model.Suffix = Suffix;
-        await Until(() => !model.IsBusy && model.Targets.All(t => t.TargetName.Contains("_live_")), "the names follow the suffix", 60);
+        await Until(() => !model.IsBusy && model.Targets.All(t => t.TargetName.Contains(Suffix.Split('{')[0])), "the names follow the suffix", 60);
         await Task.Delay(500);
         if (model.Targets.Any(t => t.CanOverwrite && !t.Overwrite)) model.ToggleOverwriteAllCommand.Execute(null);
 
@@ -160,6 +162,7 @@ internal static partial class Program
         Show(window);
 
         await Until(() => !model.IsBusy && model.SelectedPoint is not null, "a restore point is selected (table)", 60);
+        await Snapshot(window, "live-6-table-point");
         model.NextCommand.Execute(null);
         await Until(() => model.Step == WizardStep.Target && !model.IsBusy, "the target step", 600);
         model.Suffix = Suffix;
@@ -168,11 +171,11 @@ internal static partial class Program
         model.Overwrite = true;
         model.BatchSizeText = "100";
         await Task.Delay(300);
-        await Snapshot(window, "live-6-table-target");
+        await Snapshot(window, "live-7-table-target");
 
         model.NextCommand.Execute(null);
         await Until(() => model.Step == WizardStep.Summary && model.Ddl is not null, "the summary is ready", 120);
-        await Snapshot(window, "live-7-table-summary");
+        await Snapshot(window, "live-8-table-summary");
         model.NextCommand.Execute(null);
         await Until(() => model.Finished, "the table restore ends", 600);
         Check(confirmations == 1, "the overwrite was confirmed once");
@@ -180,7 +183,7 @@ internal static partial class Program
         await Task.Delay(400);
         var tableLog = (TextBox)window.FindName("LogBox");
         Check(tableLog.VerticalOffset > 0 && LogTail.IsAtTail(tableLog), "the log of the table restore shows its tail");
-        await Snapshot(window, "live-8-table-done");
+        await Snapshot(window, "live-9-table-done");
         window.Close();
     }
 }

@@ -1,35 +1,98 @@
 # SSMS FastRestore
 
-An extension for SQL Server Management Studio 22 (then 21) that restores **single tables** from SQL Server full and
-differential backups, without restoring the database: right-click a table or a database in Object Explorer, pick a
-day, and the table comes back as `<table>_restore_<yyyyMMdd>`.
+An extension for SQL Server Management Studio that restores **tables** from SQL Server full and differential backups,
+without restoring the database. Right-click a database or a table in Object Explorer, pick a backup, and the tables
+come back next to the live ones, as new tables (`Orders_restore_20261116`): to compare, or to copy rows back.
 
-The backups are read by **FastTransfer** (`backup_mssql` source, ArpeMSBackup ADBC driver). FastTransfer and the
-ADBC drivers are **commercial components, licensed separately and not included**. The extension itself is open
-source under the Apache-2.0 licence. Get a FastTransfer trial: https://arpe.io/get-trial?product=FastTransfer
+The backups are read by **FastTransfer** (`backup_mssql` source, ArpeMSBackup ADBC driver) and loaded by the ArpeMSSQL
+ADBC driver, with no SQL Server instance in between to restore into. FastTransfer and the ADBC drivers are
+**commercial components, licensed separately and not included**. The extension itself is open source under the
+Apache-2.0 licence. Get a FastTransfer trial: https://arpe.io/get-trial?product=FastTransfer
 
-Status: **prototype J0** (Object Explorer integration). See the [specification](docs/SPECIFICATION.md) (in French).
+Status: in development, not released yet (unsigned local builds). See the [specification](docs/SPECIFICATION.md)
+(in French).
 
-## Build (local, unsigned)
+## Two ways to restore
 
-Requirements: Visual Studio 2022/2026 or the VS Build Tools (MSBuild) and the .NET 10 SDK. SSMS is **not** needed
-to build: the extension reaches the SSMS members it uses by reflection (`src/FastRestore.Core/SsmsContract.cs`).
-With SSMS 22 installed, the **contract tests** check those members against it (or against the `Common7\IDE`
-directory given in `FASTRESTORE_SSMS_IDE`); without SSMS they are skipped. Run them after each SSMS update.
+| | From a **database** | From a **table** |
+|---|---|---|
+| Object Explorer | right-click the database → **FastRestore** → **Restore tables from backup...** | right-click the table → **FastRestore** → **Restore table from backup...** |
+| Tables | any of the tables **in the backup**, several at once, **dropped ones included** | that table |
+| For | tables dropped by mistake, a set of tables, a whole schema | rows deleted or updated by mistake in one table |
 
-```powershell
-.\scripts\build.ps1                 # builds, runs the unit tests, writes artifacts\FastRestore.Vsix.vsix
-.\scripts\install-local.ps1         # installs into SSMS 22 (close SSMS first)
-.\scripts\install-local.ps1 -Uninstall
-```
+Both start with the same step: a calendar of the backups recorded in `msdb`. A day with a restore point that can be
+read is marked in green (■ a full backup, ● a differential with its full). On the right, every backup of the day:
+the grey ones cannot be read, with the reason (file overwritten by a later backup, missing, on tape or URL...).
+The most recent restorable point is selected.
 
-`.\scripts\ui-smoke.ps1` opens both wizards outside SSMS with a simulated backend, walks every step and saves light and
-dark screenshots in `artifacts\ui-smoke` (needs a desktop session; run it after any UI change).
+![Choosing the restore point](docs/images/table-1-point.png)
 
-Then in SSMS: right-click a table in Object Explorer → **FastRestore** → **Restore table from backup...**, or a
-database → **Restore tables from backup...** (the tables of the backup, several restored at once). The
-**Output** window has a **FastRestore** pane with the extension's log; FastTransfer logs go to
-`%LOCALAPPDATA%\FastRestore\logs`.
+### Restore several tables, or dropped tables
+
+**1. Pick the tables.** The grid lists the tables **found in the backup**, with their rows and sizes as recorded in
+it. A table dropped since the backup is listed like the others, and its structure comes from the backup. A table
+that cannot be restored (for example a `json` column) is marked with the reason. Below, the columns of the selected
+table. **Restore to Database...** turns blue as soon as a table is picked.
+
+![The tables of the backup](docs/images/database-1-tables.png)
+
+**2. Choose where they go.** By default the tables go into the same database and the same schema, with the suffix
+`_restore_{yyyyMMdd}` (the tokens are replaced by the date of the backup). Everything can be changed, for all the
+tables at once in the blue zone or table by table in the grid:
+
+- instance and database (another instance is reached with Windows authentication), schema;
+- filegroup, compression (None, ROW, PAGE, or a clustered **Columnstore** index created before the load);
+- batch size (rows per bulk insert sub-batch), and how many tables are restored in parallel.
+
+The status column tells whether each name is free. **Only a table restored earlier by FastRestore can be overwritten**
+(Overwrite, confirmed before the restore): FastRestore never drops a table it did not create.
+
+![Naming and storage of the restored tables](docs/images/database-2-targets.png)
+
+**3. Restore.** One progress bar per table and an overall one; **Log** opens the FastTransfer log of a table (opened
+by itself when a table fails); **Cancel all** stops the tables still running. **Back** returns to the names, to
+restore some tables again.
+
+![The tables restored](docs/images/database-3-done.png)
+
+### Restore one table
+
+**1. Pick the restore point** (the calendar above).
+
+**2. Choose the restored table.** The same choices as above, for this table: instance, database, schema, suffix,
+filegroup, compression, batch size. Here the table had been restored earlier by FastRestore: it can be overwritten,
+after a confirmation.
+
+![The restored table](docs/images/table-2-target.png)
+
+**3. Check the summary.** The columns of the table in the backup, the `CREATE TABLE` (DDL tab) and the FastTransfer
+command (secrets masked). **Copy as script** copies them, to run them yourself.
+
+![Summary before the restore](docs/images/table-3-summary.png)
+
+**4. Restore.** The log follows the transfer, **Cancel the restore** stops it, **Open the FastTransfer log** opens the
+whole log.
+
+### What is restored
+
+- A **new table**, never the live one: `<schema>.<table><suffix>`, in the database you chose. It carries the
+  extended property `FastRestore.Source` (the backup it comes from), which is what allows it to be overwritten later.
+- The **columns of the backup**, with their types and nullability; the computed columns that are not persisted, with
+  their definition read from the backup (so also for a dropped table).
+- The **rows** of the backup, as of the end of the full or differential backup chosen. Log backups are not applied.
+- **Not** restored: the indexes other than the columnstore you may choose, constraints (keys, foreign keys, checks,
+  defaults), triggers and permissions.
+
+## Requirements
+
+- **SSMS 22 or 21** (64-bit), or **SSMS 20** (32-bit, its own build: see below).
+- **FastTransfer 1.1.0** or later, with a licence that holds the ARPE ADBC driver block. It must bundle
+  **ArpeMSBackup 0.4.0** or later (to list the tables of a backup) and **ArpeMSSQL 0.8.3** or later (to load a column
+  that holds only NULLs).
+- Full and differential backups **on disk**, recorded in the `msdb` of the server of the Object Explorer node. SSMS
+  runs on the SQL Server machine: FastTransfer reads the backup files from there, at the paths recorded in `msdb`
+  (UNC paths work from anywhere).
+- Windows authentication to the target instance.
 
 ## Configuration
 
@@ -37,11 +100,38 @@ database → **Restore tables from backup...** (the tables of the backup, severa
 
 | Option | Default |
 |---|---|
-| FastTransfer.exe | `%FASTTRANSFER_HOME%\FastTransfer.exe`, then `C:\Program Files\FastTransfer\FastTransfer.exe` |
-| Licence file | `FastTransfer.lic` next to FastTransfer.exe (it must hold the ARPE ADBC DRIVER block) |
-| ArpeMSBackup driver (catalog) | the driver bundled with FastTransfer; set `arpemsbackup_adbc_driver.dll` 0.4.0+ to list the tables of a backup while FastTransfer bundles an older one |
+| FastTransfer.exe | `%FASTTRANSFER_HOME%\FastTransfer.exe` (`FASTTRANSFER_HOME` is the folder), then `C:\Program Files\FastTransfer\FastTransfer.exe` |
+| Licence file | `FastTransfer.lic` next to FastTransfer.exe |
 | Allow an unsigned FastTransfer | off; turn it on only for a development build of FastTransfer |
-| Expected publisher | empty; when set, the signer of FastTransfer.exe must contain it |
+| Expected publisher | empty: "Architecture & Performance", the publisher of the FastTransfer releases |
 
-Version 1 restores tables (one from a table node, several from a database node, dropped ones included), with Windows
-authentication, from full and differential disk backups recorded in the local server's msdb.
+Without a usable FastTransfer or licence, the wizards open on a single screen that says what is missing, with a link
+to a trial licence. The **Output** window has a **FastRestore** pane with the extension's log; the FastTransfer logs
+go to `%LOCALAPPDATA%\FastRestore\logs`.
+
+## Build and install (local, unsigned)
+
+Requirements: Visual Studio 2022/2026 or the VS Build Tools (MSBuild) and the .NET 10 SDK. SSMS is **not** needed
+to build: the extension reaches the SSMS members it uses by reflection (`src/FastRestore.Core/SsmsContract.cs`).
+With SSMS installed, the **contract tests** check those members against it (or against the `Common7\IDE` directory
+given in `FASTRESTORE_SSMS_IDE`); without SSMS they are skipped. Run them after each SSMS update.
+
+```powershell
+.\scripts\build.ps1                 # builds both generations, runs the unit tests
+.\scripts\install-local.ps1         # SSMS 22: installs artifacts\FastRestore.Vsix.vsix (close SSMS first)
+.\scripts\install-ssms20.ps1        # SSMS 20: copies artifacts\ssms20\FastRestore into its Extensions folder
+                                    #          (administrator rights, asked through UAC; close SSMS 20 first)
+```
+
+`-Uninstall` removes the extension with either install script.
+
+Tests outside SSMS, both need a desktop session:
+
+- `.\scripts\ui-smoke.ps1` opens both wizards with a simulated backend, walks every step and saves screenshots in
+  `artifacts\ui-smoke`: light and dark (SSMS 22 build), blue (SSMS 20 build). Run it after any UI change.
+- `.\scripts\ui-live.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` restores real AdventureWorks
+  tables on a test instance through the extension's backend (the screenshots of this page).
+
+## Licence
+
+Apache-2.0. FastTransfer and the ARPE ADBC drivers are commercial products of [arpe.io](https://arpe.io).

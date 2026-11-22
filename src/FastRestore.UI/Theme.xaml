@@ -3,7 +3,8 @@
                     xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
                     xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
                     xmlns:local="clr-namespace:FastRestore.UI">
-  <!-- Colors of the SSMS theme (light, dark, blue): every brush is a DynamicResource on a VS key. -->
+  <!-- Colors of the SSMS theme (light, dark, blue): every brush is a DynamicResource on a VS key, but the status colors
+       and FR.Tint, a translucent blue that takes the theme's background under it. -->
 
   <SolidColorBrush x:Key="FR.Restorable" Color="#2E9E4F" />
   <SolidColorBrush x:Key="FR.Failed" Color="#D9534F" />
@@ -15,11 +16,15 @@
     <Setter Property="Opacity" Value="0.7" />
   </Style>
 
-  <!-- Header card, as the backup summary of the database restore. CommandBarGradientBegin, not EnvironmentBackground:
-       the same color in every SSMS 22 theme and in the SSMS 20 light and dark themes, but light blue (#CFD6E5) in the
-       SSMS 20 blue theme, where EnvironmentBackground is the dark navy (#293955) of the frame around the windows. -->
+  <!-- Light blue zones (cards, grid headers): a veil of the Windows blue over the theme's background, light blue on a
+       light theme and a faint blue on a dark one. No theme key gives that: in the SSMS 22 light theme the environment
+       and command bar colors are the window's own (#F7FAFC, no zone visible), in the SSMS 20 blue theme the environment
+       is navy (#293955). -->
+  <SolidColorBrush x:Key="FR.Tint" Color="#140078D4" />
+
+  <!-- Header card, as the backup summary of the database restore. -->
   <Style x:Key="FR.Card" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.CommandBarGradientBeginBrushKey}}" />
+    <Setter Property="Background" Value="{StaticResource FR.Tint}" />
     <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="4" />
@@ -128,9 +133,9 @@
   </Style>
 
   <!-- Grids. -->
-  <!-- Column headers: the color of the cards (see FR.Card), so the grids read like the backup card above them. -->
+  <!-- Column headers: the blue of the cards, so the grids read like the backup card above them. -->
   <Style x:Key="FR.GridHeader" TargetType="DataGridColumnHeader">
-    <Setter Property="Background" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.CommandBarGradientBeginBrushKey}}" />
+    <Setter Property="Background" Value="{StaticResource FR.Tint}" />
     <Setter Property="Foreground" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" />
     <Setter Property="BorderBrush" Value="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}" />
     <Setter Property="BorderThickness" Value="0,0,0,1" />
