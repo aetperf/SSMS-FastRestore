@@ -9,4 +9,20 @@
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/aetperf/SSMS-FastRestore</RepositoryUrl>
   </PropertyGroup>
+
+  <!-- The SSMS generation built: 22 (Visual Studio 2022 shell, x64; the default) or 20 (Visual Studio 2017 shell 15.9,
+       32-bit: msbuild -p:SsmsTarget=20). The assemblies loaded into SSMS are AnyCPU; the engine and FastTransfer run in
+       their own x64 processes, so a 32-bit SSMS is no limit. A shell only loads assemblies built against its own SDK
+       or an older one: UI and VSIX are built once per generation, in their own bin\ and obj\. -->
+  <PropertyGroup>
+    <SsmsTarget Condition="'$(SsmsTarget)' == ''">22</SsmsTarget>
+    <VsSdkVersion Condition="'$(SsmsTarget)' == '20'">15.9.3</VsSdkVersion>
+    <VsSdkVersion Condition="'$(VsSdkVersion)' == ''">17.14.40265</VsSdkVersion>
+    <!-- Each generation has its own bin\ and obj\ subfolders: no project compiles what another build generated. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(SsmsTarget)' != '22' and ('$(MSBuildProjectName)' == 'FastRestore.UI' or '$(MSBuildProjectName)' == 'FastRestore.Vsix')">
+    <BaseOutputPath>bin\ssms$(SsmsTarget)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj\ssms$(SsmsTarget)\</BaseIntermediateOutputPath>
+  </PropertyGroup>
 </Project>

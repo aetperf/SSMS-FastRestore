@@ -5,7 +5,7 @@
 | Statut | **v0.2** : décisions du 2026-11-21 intégrées ([§ 15](#15-décisions)) |
 | Date | 2026-11-21 |
 | Dépôt | `aetperf/SSMS-FastRestore` (org qui porte les informations de signature d'ARPE), licence **Apache-2.0** |
-| SSMS ciblés | **22**, puis **21** (SSMS 20, 32 bits, abandonné) |
+| SSMS ciblés | **22**, **21** et **20** (SSMS 20, 32 bits : une build dédiée, voir §2.3) |
 | Composants commerciaux requis (non inclus) | FastTransfer ≥ 1.1.0, qui embarque les drivers ADBC ArpeMSBackup et ArpeMSSQL ; licence FastTransfer contenant le bloc ARPE ADBC DRIVER |
 
 ---
@@ -91,6 +91,7 @@ Vérifiés dans les dépôts locaux `FastTransfer` (PR #128, v1.1.0) et `ArpeMSB
 ### 2.3 SSMS
 
 - **SSMS 21** : shell Visual Studio 2022, 64 bits. **SSMS 22** : shell Visual Studio 2026, 64 bits.
+- **SSMS 20** : shell isolé Visual Studio 2017 (15.9), **32 bits**. Ce n'est pas une limite pour FastRestore : le moteur (`FastRestore.Engine.exe`) et FastTransfer tournent dans leurs propres processus x64 ; seules les assemblies chargées dans SSMS (Core, UI, Vsix) le sont, et elles sont AnyCPU. Mais un shell ne charge que des assemblies compilées contre son SDK ou un plus ancien (Shell.15.0 en 15.0.0.0 dans SSMS 20, 17.0.0.0 dans SSMS 21/22) : l'UI et la VSIX sont compilées une seconde fois avec `-p:SsmsTarget=20` (SDK 15.9.3, `bin\ssms20`, `obj\ssms20`). SSMS 20 n'a pas de VSIXInstaller pour les extensions : la build produit le dossier `artifacts\ssms20\FastRestore` (DLL, `FastRestore.Vsix.pkgdef`, `Engine\`, manifeste au format des extensions de SSMS 20, shell isolé `ssms`), copié dans `Common7\IDE\Extensions\FastRestore` par `scripts/install-ssms20.ps1` (droits administrateur, UAC) ; le shell trouve la pkgdef au démarrage (`PkgDefSearchPath`), le fichier `extensions.configurationchanged` lui fait reconstruire sa configuration. Contrat SSMS (`SsmsContractTests`) et clés de thème vérifiés sur SSMS 20.2.
 - Microsoft **ne supporte pas officiellement** les extensions tierces (sans les bloquer) et n'a pas de marketplace SSMS ; une galerie communautaire existe ([SSMS Extension Gallery](https://erikej.github.io/SsmsExtensions/)).
 - Le menu contextuel de l'Object Explorer passe par des **API non documentées** (`Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer`, `INodeInformation`, `IObjectExplorerService`) → **risque n°1, prototypé en premier** (jalon 0, § 14).
 
@@ -479,7 +480,7 @@ CI GitHub Actions (`.github/workflows/ci.yml`) : un seul job `windows-latest`, s
 
 | # | Sujet | Décision (2026-11-21) |
 |---|---|---|
-| Q1 | Versions de SSMS | 22, puis 21 ; 20 abandonné (32 bits) |
+| Q1 | Versions de SSMS | 22, 21 et 20 (SSMS 20 : build 32 bits dédiée, installée par copie, 2026-11-22) |
 | Q2 | Où tourne FastTransfer | sur la machine SSMS ; usage prévu sur le serveur ; avertissement sinon (§ 1.2) |
 | Q3 | Correspondance de chemins | aucune |
 | Q4 | Calendrier | calendrier + frise de la journée ; repli sur une frise globale si le calendrier pose problème |

@@ -15,6 +15,7 @@ using FastRestore.Core.Restore;
 using FastRestore.Core.Sql;
 using FastRestore.UI;
 using Microsoft.VisualStudio.Shell;
+using Task = System.Threading.Tasks.Task;
 
 namespace FastRestore.Vsix;
 

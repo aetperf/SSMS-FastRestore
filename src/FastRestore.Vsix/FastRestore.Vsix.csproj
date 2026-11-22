@@ -18,7 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="$(VsSdkVersion)" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2094">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
@@ -63,6 +63,27 @@
       </VSIXSourceItem>
     </ItemGroup>
     <Error Condition="!Exists('$(EngineOutput)FastRestore.Engine.exe')" Text="FastRestore.Engine.exe not built: $(EngineOutput)" />
+  </Target>
+
+  <!-- SSMS 20 takes no .vsix (VSIXInstaller does not serve it): a folder for Common7\IDE\Extensions\FastRestore, with a
+       manifest in the format of the SSMS 20 extensions (isolated shell "ssms"); installed by scripts/install-ssms20.ps1. -->
+  <PropertyGroup Condition="'$(SsmsTarget)' == '20'">
+    <CreateVsixContainer>false</CreateVsixContainer>
+    <Ssms20Layout>$(MSBuildThisFileDirectory)..\..\artifacts\ssms20\FastRestore\</Ssms20Layout>
+  </PropertyGroup>
+
+  <Target Name="LayoutSsms20" AfterTargets="Build" Condition="'$(SsmsTarget)' == '20'">
+    <ItemGroup>
+      <Ssms20File Include="$(OutDir)FastRestore.*.dll;$(OutDir)FastRestore.*.pdb;$(OutDir)$(TargetName).pkgdef" />
+      <Ssms20Engine Include="$(EngineOutput)*.dll;$(EngineOutput)FastRestore.Engine.exe;$(EngineOutput)FastRestore.Engine.exe.config" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(OutDir)$(TargetName).pkgdef')" Text="The pkgdef was not generated: $(OutDir)$(TargetName).pkgdef" />
+    <RemoveDir Directories="$(Ssms20Layout)" />
+    <Copy SourceFiles="@(Ssms20File)" DestinationFolder="$(Ssms20Layout)" />
+    <Copy SourceFiles="@(Ssms20Engine)" DestinationFolder="$(Ssms20Layout)Engine" />
+    <Copy SourceFiles="ssms20.extension.vsixmanifest" DestinationFiles="$(Ssms20Layout)extension.vsixmanifest" />
+    <Copy SourceFiles="..\..\LICENSE" DestinationFolder="$(Ssms20Layout)" />
+    <Message Importance="high" Text="SSMS 20 extension: $(Ssms20Layout)" />
   </Target>
 
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />

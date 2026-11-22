@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SSMS 20 (isolated shell "ssms", Visual Studio 2017): the manifest of Common7\IDE\Extensions\FastRestore, in the
+     format of the extensions SSMS 20 ships. The package itself is registered by FastRestore.Vsix.pkgdef. -->
+<Vsix xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" Version="1.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2010">
+  <Identifier Id="FastRestore.4e7ba7c9-3a49-4610-9a4b-bd625332289c">
+    <Name>SSMS FastRestore</Name>
+    <Author>ARPE</Author>
+    <Version>0.1.0</Version>
+    <Description xml:space="preserve">Restore single tables from SQL Server full and differential backups, without restoring the database, from the Object Explorer of SSMS. Uses FastTransfer (commercial, licensed separately, not included).</Description>
+    <Locale>1033</Locale>
+    <MoreInfoUrl>https://github.com/aetperf/SSMS-FastRestore</MoreInfoUrl>
+    <License>LICENSE</License>
+    <InstalledByMsi>false</InstalledByMsi>
+    <SupportedProducts>
+      <IsolatedShell Version="1.0">ssms</IsolatedShell>
+    </SupportedProducts>
+    <SupportedFrameworkRuntimeEdition MinVersion="4.7.2" MaxVersion="4.9" />
+  </Identifier>
+  <References />
+  <Content>
+    <VsPackage>FastRestore.Vsix.pkgdef</VsPackage>
+  </Content>
+</Vsix>

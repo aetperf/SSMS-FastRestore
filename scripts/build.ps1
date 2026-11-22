@@ -5,7 +5,8 @@
   The VSIX needs the MSBuild of Visual Studio (or of the VS Build Tools), found with vswhere; SSMS is not needed
   to build. The SSMS contract tests run when SSMS 22 is installed (or FASTRESTORE_SSMS_IDE is set), and are
   skipped otherwise.
-  Output: artifacts\FastRestore.Vsix.vsix
+  Output: artifacts\FastRestore.Vsix.vsix (SSMS 22; also 21) and artifacts\ssms20\FastRestore (SSMS 20, a folder for
+  Common7\IDE\Extensions, installed with scripts\install-ssms20.ps1).
 #>
 param(
     [ValidateSet('Debug', 'Release')] [string] $Configuration = 'Release',
@@ -25,6 +26,10 @@ if (-not $msbuild) { throw "MSBuild not found with vswhere." }
 & $msbuild (Join-Path $root 'src\FastRestore.Vsix\FastRestore.Vsix.csproj') -restore -m -nologo -v:minimal "-p:Configuration=$Configuration"
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
 
+# SSMS 20: the Visual Studio 2017 shell (SDK 15.9) loads only assemblies built against it; same sources.
+& $msbuild (Join-Path $root 'src\FastRestore.Vsix\FastRestore.Vsix.csproj') -restore -m -nologo -v:minimal "-p:Configuration=$Configuration" -p:SsmsTarget=20
+if ($LASTEXITCODE -ne 0) { throw "Build for SSMS 20 failed ($LASTEXITCODE)." }
+
 if (-not $SkipTests) {
     dotnet test (Join-Path $root 'tests\FastRestore.Core.Tests') -c $Configuration --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "Tests failed ($LASTEXITCODE)." }
@@ -35,3 +40,4 @@ New-Item -ItemType Directory -Force $artifacts | Out-Null
 $vsix = Join-Path $root "src\FastRestore.Vsix\bin\$Configuration\net472\FastRestore.Vsix.vsix"
 Copy-Item $vsix $artifacts -Force
 Write-Host "VSIX: $(Join-Path $artifacts 'FastRestore.Vsix.vsix')"
+Write-Host "SSMS 20: $(Join-Path $artifacts 'ssms20\FastRestore')"

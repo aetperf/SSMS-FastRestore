@@ -8,7 +8,7 @@
 
   <ItemGroup>
     <!-- Compile against the VS shell; at run time SSMS provides these assemblies. -->
-    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="$(VsSdkVersion)" ExcludeAssets="runtime" />
   </ItemGroup>
 
   <ItemGroup>
