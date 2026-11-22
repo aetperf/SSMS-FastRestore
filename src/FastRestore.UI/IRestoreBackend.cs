@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FastRestore.Core.Backups;
 using FastRestore.Core.Engine;
 using FastRestore.Core.FastTransfer;
+using FastRestore.Core.Sql;
 
 namespace FastRestore.UI;
 
@@ -32,6 +33,9 @@ public interface IRestoreBackend
 
     /// <summary>Rows of the live table (heap or clustered index), to choose the parallel method; null when unknown.</summary>
     Task<long?> LiveRowCountAsync(string schema, string table, CancellationToken cancellationToken);
+
+    /// <summary>The columns of the live table, in order, with their computed definitions; empty when it no longer exists.</summary>
+    Task<IReadOnlyList<LiveColumn>> LiveColumnsAsync(string schema, string table, CancellationToken cancellationToken);
 
     /// <summary>The table's columns as the backup holds them, read by FastRestore.Engine.</summary>
     Task<SchemaResult> ReadBackupSchemaAsync(RestorePoint point, string schema, string table, CancellationToken cancellationToken);

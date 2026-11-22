@@ -189,10 +189,10 @@
         <TextBlock Grid.Row="1" Text="Database" Margin="0,6,16,6" />
         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TargetDatabase}" Margin="0,6" />
         <TextBlock Grid.Row="2" Text="Schema" Margin="0,6,16,6" VerticalAlignment="Center" />
-        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TargetSchema, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,4"
+        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TargetSchema, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,4"
                  Style="{DynamicResource {x:Static vsshell:VsResourceKeys.TextBoxStyleKey}}" />
         <TextBlock Grid.Row="3" Text="Suffix" Margin="0,6,16,6" VerticalAlignment="Center" />
-        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Suffix, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,4"
+        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Suffix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,4"
                  Style="{DynamicResource {x:Static vsshell:VsResourceKeys.TextBoxStyleKey}}" />
         <TextBlock Grid.Row="4" Grid.Column="1" Opacity="0.75" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Tokens: {yyyyMMdd}, {HHmm}, {yyyyMMdd_HHmm}, replaced by the date of the backup restored." />
@@ -210,15 +210,16 @@
           <Button Content="Copy as script" Command="{Binding CopyScriptCommand}" MinWidth="120"
                   Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ButtonStyleKey}}" />
           <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.75" TextWrapping="Wrap"
-                     Text="The table is created as a heap with the columns of the backup, then loaded by FastTransfer." />
+                     Text="The table is created as a heap with the columns of the backup (and the computed columns of the live table), then loaded by FastTransfer." />
         </StackPanel>
         <TabControl>
-          <TabItem Header="Columns (from the backup)">
+          <TabItem Header="Columns">
             <DataGrid ItemsSource="{Binding Columns}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="Column" Binding="{Binding Name}" Width="*" />
-                <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="*" />
-                <DataGridCheckBoxColumn Header="Nullable" Binding="{Binding Nullable}" Width="Auto" />
+                <DataGridTextColumn Header="Column" Binding="{Binding Name, Mode=OneWay}" Width="2*" />
+                <DataGridTextColumn Header="Type" Binding="{Binding Type, Mode=OneWay}" Width="2*" />
+                <DataGridCheckBoxColumn Header="Nullable" Binding="{Binding Nullable, Mode=OneWay}" Width="Auto" />
+                <DataGridTextColumn Header="Origin" Binding="{Binding Origin, Mode=OneWay}" Width="3*" />
               </DataGrid.Columns>
             </DataGrid>
           </TabItem>

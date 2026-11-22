@@ -182,7 +182,54 @@ public class SqlAndCommandTests
         Assert.Null(FastTransferTrust.Check(false, null, allowUnsigned: true, expectedPublisher: "ARPE"));
         Assert.Null(FastTransferTrust.Check(true, "CN=ARPE SAS, O=ARPE", allowUnsigned: false, expectedPublisher: "arpe"));
         Assert.NotNull(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: false, expectedPublisher: "ARPE"));
-        Assert.Null(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: false, expectedPublisher: null));
+
+        // Default: the publisher of the FastTransfer releases.
+        const string release = "CN=Architecture & Performance, SERIALNUMBER=815 262 803, O=Architecture & Performance, L=Lyon, C=FR";
+        Assert.Null(FastTransferTrust.Check(true, release, allowUnsigned: false, expectedPublisher: null));
+        Assert.NotNull(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: false, expectedPublisher: null));
+        Assert.NotNull(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: true, expectedPublisher: ""));
+    }
+
+    [Fact]
+    public void Non_persisted_computed_columns_come_back_at_their_place()
+    {
+        var backup = new[]
+        {
+            new BackupColumn("Id", "int", false),
+            new BackupColumn("Node", "hierarchyid", true),
+            new BackupColumn("Total", "money", true),     // persisted computed: stored, back with its values
+            new BackupColumn("Name", "nvarchar(50)", false),
+        };
+        var live = new[]
+        {
+            new LiveColumn("Id", false, false, null),
+            new LiveColumn("Node", false, false, null),
+            new LiveColumn("Level", true, false, "([Node].[GetLevel]())"),
+            new LiveColumn("Total", true, true, "([Id]*(2))"),
+            new LiveColumn("Name", false, false, null),
+            new LiveColumn("Upper", true, false, "(upper([Name]))"),
+            new LiveColumn("Added", false, false, null),   // added after the backup: not recreated
+        };
+
+        var merged = ComputedColumns.Merge(backup, live);
+        Assert.Equal(new[] { "Id", "Node", "Level", "Total", "Name", "Upper" }, merged.Select(c => c.Name));
+        Assert.True(merged[2].IsComputed);
+        Assert.False(merged[3].IsComputed);
+        Assert.Equal(4, ComputedColumns.StoredOnly(merged).Count);
+
+        string sql = TableDdl.CreateHeap("dbo", "t", merged, "x");
+        Assert.Contains("[Level] AS ([Node].[GetLevel]()),", sql);
+        Assert.Contains("[Upper] AS (upper([Name]))", sql);
+        Assert.Contains("[Total] money NULL,", sql);
+    }
+
+    [Fact]
+    public void A_computed_column_first_in_the_live_table_goes_first()
+    {
+        var merged = ComputedColumns.Merge(
+            new[] { new BackupColumn("A", "int", false) },
+            new[] { new LiveColumn("C", true, false, "((1))"), new LiveColumn("A", false, false, null) });
+        Assert.Equal(new[] { "C", "A" }, merged.Select(c => c.Name));
     }
 
     [Theory]

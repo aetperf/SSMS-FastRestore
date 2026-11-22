@@ -25,7 +25,7 @@ public sealed class OptionsPage : DialogPage
 
     [Category("Security")]
     [DisplayName("Expected publisher")]
-    [Description("When set, the subject of the certificate that signed FastTransfer.exe must contain this text.")]
+    [Description("The subject of the certificate that signed FastTransfer.exe must contain this text. Empty: \"Architecture & Performance\", the publisher of the FastTransfer releases.")]
     public string ExpectedPublisher { get; set; } = string.Empty;
 
     /// <summary>The configured FastTransfer.exe, or the default locations.</summary>

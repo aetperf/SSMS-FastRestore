@@ -229,7 +229,8 @@ table vivante a une structure différente, l'assistant affiche le **diff des col
 | Colonnes, types, nullabilité | backup (`GetTableSchema` + `ARPEMSBACKUP:type`, disponible aujourd'hui) |
 | Collation | backup (D2) ; en attendant, collation de la table vivante si elle existe, sinon collation par défaut de la base cible, avec avertissement |
 | `IDENTITY` | colonne créée **sans** propriété identity (valeurs conservées) |
-| Colonnes calculées persistées | colonnes ordinaires du type calculé ; non persistées : omises |
+| Colonnes calculées persistées | stockées dans le backup : rendues par le driver avec leurs valeurs, créées comme colonnes ordinaires |
+| Colonnes calculées **non persistées** | absentes des pages de données, donc du backup. Recréées à leur position d'origine avec la définition de la **table vivante** (`sys.computed_columns`). FastTransfer les ignore au chargement (avertissement « no source column »), vérifié sur `HumanResources.Employee.OrganizationLevel`. Si la création échoue (expression utilisant une colonne absente du backup…), la table est créée sans elles, avec un avertissement. Table droppée : définition attendue de D2 |
 | `rowversion` | `binary(8)` |
 | Tables temporelles | colonnes de période en `datetime2` ordinaires, sans versioning |
 | `json`, `vector(n, float16)`, FILESTREAM | exclues via `--query SELECT col, … FROM …` si *Exclure les colonnes non supportées* est coché ; sinon table non restaurable |

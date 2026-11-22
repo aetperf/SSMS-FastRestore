@@ -129,6 +129,14 @@ internal sealed class RestoreBackend : IRestoreBackend
         return rows is null ? null : Convert.ToInt64(rows);
     }
 
+    public async Task<IReadOnlyList<LiveColumn>> LiveColumnsAsync(string schema, string table, CancellationToken cancellationToken)
+    {
+        var parameters = new Dictionary<string, object?> { ["@name"] = SqlIdentifier.Quote(schema, table) };
+        return await Connection.QueryAsync(ComputedColumns.LiveColumnsQuery, parameters,
+            r => new LiveColumn(r.GetString(0), r.GetBoolean(1), r.GetBoolean(2), r.IsDBNull(3) ? null : r.GetString(3)),
+            TargetDatabase, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<SchemaResult> ReadBackupSchemaAsync(RestorePoint point, string schema, string table, CancellationToken cancellationToken)
     {
         var arguments = new List<string>

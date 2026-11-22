@@ -49,6 +49,34 @@ public sealed class PointItem
     public string Files => string.Join(Environment.NewLine, Point.Files);
 }
 
+/// <summary>A column of the restored table, in the summary.</summary>
+public sealed class ColumnItem
+{
+    public ColumnItem(BackupColumn column, IReadOnlyList<LiveColumn> live)
+    {
+        Name = column.Name;
+        if (column.IsComputed)
+        {
+            Type = "AS " + column.ComputedDefinition;
+            Origin = "Computed, not stored in the backup: recreated from the live table";
+            return;
+        }
+
+        Type = column.SqlType;
+        Nullable = column.Nullable;
+        bool persisted = live.Any(l => l.IsComputed && l.IsPersisted && string.Equals(l.Name, column.Name, StringComparison.OrdinalIgnoreCase));
+        Origin = persisted ? "Persisted computed: its values from the backup, as a regular column" : "Backup";
+    }
+
+    public string Name { get; }
+
+    public string Type { get; }
+
+    public bool Nullable { get; }
+
+    public string Origin { get; }
+}
+
 /// <summary>The restore wizard for one table (UC1): restore point, target name, summary, run.</summary>
 public sealed class RestoreWizardViewModel : ObservableObject
 {
@@ -74,6 +102,9 @@ public sealed class RestoreWizardViewModel : ObservableObject
     private string? _nameStatus;
     private bool _nameIsFree;
     private SchemaResult? _schema;
+    private IReadOnlyList<BackupColumn> _tableColumns = Array.Empty<BackupColumn>();
+    private IReadOnlyList<ColumnItem> _columns = Array.Empty<ColumnItem>();
+    private string _sourceDescription = string.Empty;
     private string? _ddl;
     private string? _command;
     private long? _liveRows;
@@ -238,7 +269,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
 
     public SchemaResult? Schema { get => _schema; private set => Set(ref _schema, value); }
 
-    public IReadOnlyList<SchemaColumn> Columns => Schema?.Columns ?? Array.Empty<SchemaColumn>();
+    public IReadOnlyList<ColumnItem> Columns { get => _columns; private set => Set(ref _columns, value); }
 
     public string? Ddl { get => _ddl; private set => Set(ref _ddl, value); }
 
@@ -417,24 +448,28 @@ public sealed class RestoreWizardViewModel : ObservableObject
         Schema = null;
         Ddl = null;
         Command = null;
-        Raise(nameof(Columns));
+        Columns = Array.Empty<ColumnItem>();
         PointItem point = SelectedPoint!;
         await RunBusyAsync("Reading the table definition from the backup (the first read of a large compressed backup can take minutes)...", async ct =>
         {
             _liveRows = await _backend.LiveRowCountAsync(_node.Schema!, _node.Table!, ct);
+            IReadOnlyList<LiveColumn> live = await _backend.LiveColumnsAsync(_node.Schema!, _node.Table!, ct);
             SchemaResult schema = await _backend.ReadBackupSchemaAsync(point.Point, _node.Schema!, _node.Table!, ct);
             Schema = schema;
-            Raise(nameof(Columns));
             if (!schema.Ok)
             {
                 Error = "The backup could not be read: " + schema.Error;
                 return;
             }
 
-            var columns = schema.Columns!.Select(c => new BackupColumn(c.Name, c.Type, c.Nullable)).ToList();
+            // Non-persisted computed columns are not in the backup: recreated from the live table.
+            var stored = schema.Columns!.Select(c => new BackupColumn(c.Name, c.Type, c.Nullable)).ToList();
+            _tableColumns = ComputedColumns.Merge(stored, live);
+            Columns = _tableColumns.Select(c => new ColumnItem(c, live)).ToList();
+            _sourceDescription = SourceDescription(point.Point);
             try
             {
-                Ddl = TableDdl.CreateHeap(TargetSchema, TargetName!, columns, SourceDescription(point.Point));
+                Ddl = TableDdl.CreateHeap(TargetSchema, TargetName!, _tableColumns, _sourceDescription);
             }
             catch (NotSupportedException ex)
             {
@@ -486,7 +521,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
             CheckVersionRead(point.Point);
 
             Append("Creating the table...");
-            await _backend.ExecuteSqlAsync(Ddl!, ct);
+            await CreateTableAsync(schema, table, ct);
             created = true;
 
             Append($"Running FastTransfer (log: {_logFile})...");
@@ -524,6 +559,24 @@ public sealed class RestoreWizardViewModel : ObservableObject
 
             IsRunning = false;
             Finished = true;
+        }
+    }
+
+    /// <summary>
+    /// Creates the table; when a computed column recreated from the live table cannot be created (it uses a column the
+    /// backup does not hold...), creates it without the computed columns and says so.
+    /// </summary>
+    private async Task CreateTableAsync(string schema, string table, CancellationToken ct)
+    {
+        try
+        {
+            await _backend.ExecuteSqlAsync(Ddl!, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && _tableColumns.Any(c => c.IsComputed))
+        {
+            string names = string.Join(", ", _tableColumns.Where(c => c.IsComputed).Select(c => c.Name));
+            Append($"The computed column(s) {names} could not be created ({ex.Message}). Creating the table without them.");
+            await _backend.ExecuteSqlAsync(TableDdl.CreateHeap(schema, table, ComputedColumns.StoredOnly(_tableColumns), _sourceDescription), ct);
         }
     }
 

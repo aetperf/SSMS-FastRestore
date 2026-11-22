@@ -6,7 +6,10 @@ using System.Text.RegularExpressions;
 
 namespace FastRestore.Core.Sql;
 
-/// <summary>A column of a table as the backup holds it (ArpeMSBackup: field name, <c>ARPEMSBACKUP:type</c>, nullability).</summary>
+/// <summary>
+/// A column of the restored table: as the backup holds it (ArpeMSBackup: field name, <c>ARPEMSBACKUP:type</c>,
+/// nullability), or a non-persisted computed column recreated from the live table (see <see cref="ComputedColumns"/>).
+/// </summary>
 public sealed class BackupColumn
 {
     public BackupColumn(string name, string sqlType, bool nullable)
@@ -16,12 +19,27 @@ public sealed class BackupColumn
         Nullable = nullable;
     }
 
+    private BackupColumn(string name, string definition)
+    {
+        Name = name;
+        SqlType = string.Empty;
+        ComputedDefinition = definition;
+    }
+
+    /// <summary>A computed column with its definition, as <c>sys.computed_columns</c> gives it.</summary>
+    public static BackupColumn Computed(string name, string definition) => new(name, definition);
+
     public string Name { get; }
 
     /// <summary>SQL Server type as the driver spells it: <c>int</c>, <c>decimal(10,2)</c>, <c>nvarchar(max)</c>...</summary>
     public string SqlType { get; }
 
     public bool Nullable { get; }
+
+    /// <summary>For a computed column, its expression; null for a column the backup holds.</summary>
+    public string? ComputedDefinition { get; }
+
+    public bool IsComputed => ComputedDefinition is not null;
 }
 
 /// <summary>
@@ -74,7 +92,7 @@ public static class TableDdl
     {
         if (columns.Count == 0) throw new ArgumentException("The table has no column.", nameof(columns));
 
-        var unsupported = columns.Where(c => SqlTypes.TargetType(c.SqlType) is null).Select(c => $"{c.Name} ({c.SqlType})").ToList();
+        var unsupported = columns.Where(c => !c.IsComputed && SqlTypes.TargetType(c.SqlType) is null).Select(c => $"{c.Name} ({c.SqlType})").ToList();
         if (unsupported.Count > 0) throw new NotSupportedException("Column types not supported: " + string.Join(", ", unsupported));
 
         string name = SqlIdentifier.Quote(schema, table);
@@ -87,8 +105,18 @@ public static class TableDdl
         for (int i = 0; i < columns.Count; i++)
         {
             BackupColumn c = columns[i];
-            sql.Append("    ").Append(SqlIdentifier.Quote(c.Name)).Append(' ').Append(SqlTypes.TargetType(c.SqlType))
-                .Append(c.Nullable ? " NULL" : " NOT NULL").AppendLine(i < columns.Count - 1 ? "," : string.Empty);
+            sql.Append("    ").Append(SqlIdentifier.Quote(c.Name)).Append(' ');
+            if (c.IsComputed)
+            {
+                // The expression SQL Server itself stored for the live table, with its outer parentheses.
+                sql.Append("AS ").Append(c.ComputedDefinition);
+            }
+            else
+            {
+                sql.Append(SqlTypes.TargetType(c.SqlType)).Append(c.Nullable ? " NULL" : " NOT NULL");
+            }
+
+            sql.AppendLine(i < columns.Count - 1 ? "," : string.Empty);
         }
 
         sql.AppendLine(");");
