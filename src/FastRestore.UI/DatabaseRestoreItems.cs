@@ -263,6 +263,7 @@ public sealed class TargetItem : ObservableObject
         TargetState.Free => "✔ Free",
         TargetState.ExistsFromFastRestore => Overwrite ? "⚠ Exists: will be replaced" : "✖ Exists (restored by FastRestore): tick Overwrite",
         TargetState.SchemaMissing => $"✖ No schema [{TargetSchema}] in {TargetDatabase}: choose another schema",
+        TargetState.SameAsSource => "✖ Source table itself: add a suffix or change the schema",
         _ => "✖ Exists and was not created by FastRestore: change the suffix or the schema",
     };
 

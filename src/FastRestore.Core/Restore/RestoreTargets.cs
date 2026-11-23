@@ -20,6 +20,9 @@ public enum TargetState
 
     /// <summary>The target schema does not exist in the target database.</summary>
     SchemaMissing,
+
+    /// <summary>The source table itself (same database, schema and name: an empty suffix): never a target.</summary>
+    SameAsSource,
 }
 
 /// <summary>An object of the target database, from <see cref="RestoreTargets.ExistingObjectsQuery"/>.</summary>

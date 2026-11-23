@@ -35,10 +35,13 @@ public static class RestoreNaming
         Token.Replace(suffixTemplate ?? string.Empty, m => restorePoint.ToString(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>The problem with this suffix, or null when it is usable.</summary>
-    /// <param name="allowEmpty">An empty suffix keeps the source name: only when the target is another database.</param>
+    /// <param name="allowEmpty">
+    /// An empty suffix keeps the source name: the wizards allow it and check each table with <see cref="IsSourceTable"/>
+    /// (usable in another database or another schema).
+    /// </param>
     public static string? CheckSuffix(string? suffixTemplate, bool allowEmpty = false)
     {
-        if (string.IsNullOrWhiteSpace(suffixTemplate)) return allowEmpty ? null : "The suffix is empty (it may be empty only when restoring into another database).";
+        if (string.IsNullOrWhiteSpace(suffixTemplate)) return allowEmpty ? null : "The suffix is empty (it may be empty only when restoring into another database or schema).";
         string expanded = ExpandSuffix(suffixTemplate!, new DateTime(2000, 1, 1));
         if (expanded.IndexOf('{') >= 0 || expanded.IndexOf('}') >= 0) return "Unknown token: use {yyyyMMdd}, {HHmm} or {yyyyMMdd_HHmm}.";
         if (!AllowedSuffix.IsMatch(expanded)) return "The suffix may only hold letters, digits and _ - $ # @.";
@@ -59,4 +62,15 @@ public static class RestoreNaming
 
         return name;
     }
+
+    /// <summary>
+    /// The restored table would be the source table itself: same database (instance and database), same schema, same
+    /// name, which an empty suffix gives. Never a target, even when the source table was dropped since the backup.
+    /// </summary>
+    public static bool IsSourceTable(bool sameDatabase, string sourceSchema, string sourceTable, string targetSchema, string targetName) =>
+        sameDatabase
+        && string.Equals(sourceSchema, targetSchema, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(sourceTable, targetName, StringComparison.OrdinalIgnoreCase);
+
+    public const string SourceTableProblem = "The source table itself: add a suffix, or choose another schema or database.";
 }

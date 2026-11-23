@@ -363,8 +363,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }
     }
 
-    /// <summary>Asks the user to confirm (overwriting tables); set by the window. Null: yes.</summary>
-    public Func<string, bool>? Confirm { get; set; }
+    /// <summary>Asks the user to confirm overwriting these tables (<c>[db].[schema].[table]</c>); set by the window. Null: yes.</summary>
+    public Func<IReadOnlyList<string>, bool>? ConfirmOverwrite { get; set; }
 
     /// <summary>Applied to every table: its source schema, or one schema of the target database for all.</summary>
     public string DefaultSchema
@@ -511,13 +511,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
                 await LoadTablesAsync();
                 break;
             case DatabaseStep.Targets:
-                var replaced = Targets.Where(t => t.Overwrite).ToList();
-                if (replaced.Count > 0 && Confirm?.Invoke(
-                        $"{replaced.Count} table(s) restored earlier by FastRestore will be DROPPED and recreated:{Environment.NewLine}{Environment.NewLine}" +
-                        string.Join(Environment.NewLine, replaced.Take(15).Select(t => $"  [{t.TargetDatabase}].[{t.TargetSchema}].[{t.TargetName}]")) +
-                        (replaced.Count > 15 ? Environment.NewLine + "  ..." : string.Empty) +
-                        $"{Environment.NewLine}{Environment.NewLine}Their current rows are lost. Continue?") == false)
-                    break;
+                List<string> replaced = Targets.Where(t => t.Overwrite).Select(t => $"[{t.TargetDatabase}].[{t.TargetSchema}].[{t.TargetName}]").ToList();
+                if (replaced.Count > 0 && ConfirmOverwrite?.Invoke(replaced) == false) break;
                 Step = DatabaseStep.Run;
                 await RunAsync();
                 break;
@@ -627,7 +622,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     private async Task RefreshTargetsAsync()
     {
         if (Step != DatabaseStep.Targets || Point is null || Target.Target is not RestoreTarget target) return;
-        SuffixProblem = RestoreNaming.CheckSuffix(Suffix, allowEmpty: !Target.IsSource);
+        // Empty is allowed: each row then checks it is not its own source table (another database or schema).
+        SuffixProblem = RestoreNaming.CheckSuffix(Suffix, allowEmpty: true);
         if (SuffixProblem is not null)
         {
             RaiseTargets();
@@ -653,9 +649,10 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     {
         if (Point is null || Target.Target is not RestoreTarget target) return;
         row.TargetDatabase = target.Database;
-        string? name = RestoreNaming.TargetName(row.Name, Suffix, Point.FinishDate, out string? problem, allowEmptySuffix: !Target.IsSource);
+        string? name = RestoreNaming.TargetName(row.Name, Suffix, Point.FinishDate, out string? problem, allowEmptySuffix: true);
         row.TargetName = name ?? string.Empty;
         row.State = name is null ? TargetState.ExistsOther
+            : RestoreNaming.IsSourceTable(Target.IsSource, row.Schema, row.Name, row.TargetSchema, name) ? TargetState.SameAsSource
             : !Target.HasSchema(row.TargetSchema) ? TargetState.SchemaMissing
             : RestoreTargets.StateOf(row.TargetSchema, name, _existing);
         if (problem is not null) SuffixProblem = problem;
