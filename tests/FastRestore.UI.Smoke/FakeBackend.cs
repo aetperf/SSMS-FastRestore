@@ -62,7 +62,7 @@ internal sealed class FakeBackend : IRestoreBackend
             {
                 DatabaseName = "SalesDb", SetId = ++id, BackupSetUuid = Guid.NewGuid(), DatabaseGuid = Db, Type = type, FinishDate = finish,
                 StartDate = finish.AddMinutes(-7), Position = 1, MediaSetId = id, DifferentialBaseGuid = baseFull?.BackupSetUuid,
-                CompressedSize = 55_200_000_000, BackupSize = 61_000_000_000, ServerName = @"SQL2019\PROD", SoftwareVersion = "15.0.4430",
+                CompressedSize = type == 'I' ? 3_100_000_000 : 55_200_000_000, BackupSize = type == 'I' ? 3_400_000_000 : 61_000_000_000, ServerName = @"SQL2019\PROD", SoftwareVersion = "15.0.4430",
             };
             sets.Add(set);
             families.Add(new MediaFamilyRecord { MediaSetId = id, FamilySequenceNumber = 1, DeviceType = 2, PhysicalDeviceName = file });
@@ -74,7 +74,7 @@ internal sealed class FakeBackend : IRestoreBackend
         Add('I', day.AddDays(1).AddHours(2), @"D:\Backups\SalesDb_DIFF_1.bak", full);
         Add('I', day.AddDays(2).AddHours(2), @"D:\Backups\SalesDb_DIFF_2.bak", full);
         Add('I', day.AddDays(2).AddHours(14), @"D:\Backups\SalesDb_DIFF_3.bak", full);
-        IReadOnlyList<RestorePoint> points = RestorePointPlanner.Plan(sets, families, p => p.EndsWith("DIFF_3.bak") ? BackupFileState.Missing : new BackupFileState(true), "SalesDb", Db);
+        IReadOnlyList<RestorePoint> points = RestorePointPlanner.Plan(sets, families, p => p.EndsWith("DIFF_3.bak") ? BackupFileState.Missing : new BackupFileState(true, null, p.EndsWith("FULL.bak") ? 55_200_000_000 : 3_100_000_000), "SalesDb", Db);
         return Task.FromResult(points);
     }
 

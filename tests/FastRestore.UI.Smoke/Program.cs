@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -91,6 +92,18 @@ internal static partial class Program
         await Until(() => !model.IsBusy && model.Tables.Count > 0, "the tables of the backup are listed", 20);
         Check(model.Step == DatabaseStep.Tables, "Tables step");
         Check(model.DatabaseFiles.Count == 3, "three database files");
+
+        // The backup and database files: folded at first, ☰ unfolds them; the size is the full's plus the diff's.
+        ToggleButton filesToggle = (ToggleButton)window.FindName("FilesToggle");
+        Check(!model.ShowFiles && filesToggle.IsChecked == false, "the files panel is folded when the window opens");
+        Check(model.BackupFiles.Count == 2 && model.BackupFiles[0].Kind == "full" && model.BackupFiles[1].Kind == "differential", "the full then the diff in the backup files");
+        Check(model.BackupFiles[0].Size.Length > 0 && model.BackupFiles[1].Size.Length > 0, "the size of each backup file");
+        Check(model.BackupSize.Contains("(full) + ") && model.BackupSize.EndsWith("(diff)"), "backup size: full + diff: " + model.BackupSize);
+        filesToggle.IsChecked = true;
+        await Task.Delay(100);
+        Check(model.ShowFiles, "☰ unfolds the files panel");
+        await Snapshot(window, "db-2b-files");
+        filesToggle.IsChecked = false;
 
         // "Restore to Database..." is off and grey until a table is picked, then on and blue.
         await Task.Delay(100);

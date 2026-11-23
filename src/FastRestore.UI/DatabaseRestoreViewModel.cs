@@ -28,7 +28,51 @@ public enum DatabaseStep
     Run,
 }
 
-/// <summary>A database file of the backup, in the header card.</summary>
+/// <summary>A backup file read (a stripe of the full or of the differential), in the panel of the header card.</summary>
+public sealed class BackupFileItem
+{
+    public BackupFileItem(string path, string kind, long? size)
+    {
+        Name = System.IO.Path.GetFileName(path);
+        Directory = System.IO.Path.GetDirectoryName(path) ?? string.Empty;
+        Path = path;
+        Kind = kind;
+        Size = size is long bytes ? Sizes.Bytes(bytes) : string.Empty;
+    }
+
+    public string Name { get; }
+
+    public string Directory { get; }
+
+    public string Path { get; }
+
+    /// <summary>"full", "full · part 2 of 3", "differential", "full + differential" (one file holding both).</summary>
+    public string Kind { get; }
+
+    public string Size { get; }
+
+    /// <summary>The files of a point, full first, then those of the differential not already listed.</summary>
+    public static IEnumerable<BackupFileItem> Of(RestorePoint point)
+    {
+        bool differential = point.Kind == RestorePointKind.Differential;
+        IReadOnlyList<string> full = point.FullFiles;
+        for (int i = 0; i < full.Count; i++)
+        {
+            bool shared = differential && point.DifferentialFiles.Contains(full[i], StringComparer.OrdinalIgnoreCase);
+            string kind = (full.Count > 1 ? $"full · part {i + 1} of {full.Count}" : "full") + (shared ? " + differential" : string.Empty);
+            yield return new BackupFileItem(full[i], kind, SizeOf(point, full[i]));
+        }
+
+        if (!differential) yield break;
+        List<string> own = point.DifferentialFiles.Where(f => !full.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
+        for (int i = 0; i < own.Count; i++)
+            yield return new BackupFileItem(own[i], own.Count > 1 ? $"differential · part {i + 1} of {own.Count}" : "differential", SizeOf(point, own[i]));
+    }
+
+    private static long? SizeOf(RestorePoint point, string file) => point.FileSizes.TryGetValue(file, out long size) ? size : null;
+}
+
+/// <summary>A database file of the backup, in the panel of the header card.</summary>
 public sealed class DatabaseFileItem
 {
     public DatabaseFileItem(DatabaseFileRecord file)
@@ -91,6 +135,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     private bool _isRunning;
     private bool _finished;
     private string? _runSummary;
+    private bool _showFiles;
 
     public DatabaseRestoreViewModel(IRestoreBackend backend, ObjectExplorerNode node)
     {
@@ -187,10 +232,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     public string BackupBadge => Point is null ? string.Empty : Point.Kind == RestorePointKind.Differential ? "Differential backup (with its full)" : Point.Set.IsCopyOnly ? "Full backup · copy-only" : "Full backup";
 
-    public string BackupFiles => Point is null ? string.Empty : string.Join("  +  ", Point.Files);
+    /// <summary>The backup files read (full, then differential), in the panel of the header card.</summary>
+    public ObservableCollection<BackupFileItem> BackupFiles { get; } = new();
 
-    /// <summary>The backup files read, one per line (tooltip of the truncated <see cref="BackupFiles"/>).</summary>
-    public string BackupFilesTip => Point is null ? string.Empty : string.Join(Environment.NewLine, Point.Files);
+    /// <summary>The panel of the backup and database files, folded at each opening of the window.</summary>
+    public bool ShowFiles { get => _showFiles; set => Set(ref _showFiles, value); }
+
 
     public string BackupServer => Point?.Set.ServerName ?? string.Empty;
 
@@ -198,7 +245,18 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     public string BackupType => Point is null ? string.Empty : Point.Kind == RestorePointKind.Differential ? "Differential" : "Full";
 
-    public string BackupSize => Point?.Set.CompressedSize is long size ? Sizes.Bytes(size) : string.Empty;
+    /// <summary>The size of the full, plus the size of the differential for a differential point.</summary>
+    public string BackupSize
+    {
+        get
+        {
+            if (Point is null) return string.Empty;
+            string Size(BackupSetRecord? set) => set?.CompressedSize is long size ? Sizes.Bytes(size) : "?";
+            return Point.Kind == RestorePointKind.Differential
+                ? $"{Size(Point.BaseFull)} (full) + {Size(Point.Set)} (diff)"
+                : Size(Point.Set);
+        }
+    }
 
     public string BackupStarted => Point?.Set.StartDate?.ToString("g", CultureInfo.CurrentCulture) ?? string.Empty;
 
@@ -518,7 +576,13 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     private void RaiseHeader()
     {
-        foreach (string name in new[] { nameof(BackupBadge), nameof(BackupFiles), nameof(BackupFilesTip), nameof(BackupServer), nameof(BackupVersion), nameof(BackupType), nameof(BackupSize), nameof(BackupStarted), nameof(BackupFinished), nameof(BackupCompressed), nameof(BackupCopyOnly) })
+        BackupFiles.Clear();
+        if (Point is not null)
+        {
+            foreach (BackupFileItem file in BackupFileItem.Of(Point)) BackupFiles.Add(file);
+        }
+
+        foreach (string name in new[] { nameof(BackupBadge), nameof(BackupServer), nameof(BackupVersion), nameof(BackupType), nameof(BackupSize), nameof(BackupStarted), nameof(BackupFinished), nameof(BackupCompressed), nameof(BackupCopyOnly) })
             Raise(name);
     }
 
