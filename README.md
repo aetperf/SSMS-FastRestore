@@ -16,7 +16,7 @@ Status: in development, not released yet (unsigned local builds). See the [speci
 
 | | From a **database** | From a **table** |
 |---|---|---|
-| Object Explorer | right-click the database → **FastRestore** → **Restore tables from backup...** | right-click the table → **FastRestore** → **Restore table from backup...** |
+| Object Explorer | right-click the database → **FastRestore Tables from Backups...** | right-click the table → **FastRestore Table from Backups...** |
 | Tables | any of the tables **in the backup**, several at once, **dropped ones included** | that table |
 | For | tables dropped by mistake, a set of tables, a whole schema | rows deleted or updated by mistake in one table |
 
@@ -86,9 +86,11 @@ whole log.
 ## Requirements
 
 - **SSMS 22 or 21** (64-bit), or **SSMS 20** (32-bit, its own build: see below).
-- **FastTransfer 1.1.0** or later, with a licence that holds the ARPE ADBC driver block. It must bundle
-  **ArpeMSBackup 0.4.0** or later (to list the tables of a backup) and **ArpeMSSQL 0.8.3** or later (to load a column
-  that holds only NULLs).
+- **FastTransfer 1.1.0** or later, signed by Architecture & Performance, with a licence that holds the ARPE ADBC
+  driver block. It must bundle **ArpeMSBackup 0.4.0** or later (to list the tables of a backup) and **ArpeMSSQL 0.8.3**
+  or later (to load a column that holds only NULLs). A release is a single `FastTransfer.exe` with the drivers inside:
+  FastRestore takes the backup driver out of it, into `%LOCALAPPDATA%\FastRestore\drivers`. The first restore after
+  installing FastTransfer is slower: FastTransfer unpacks itself into `%TEMP%\.net` the first time it runs.
 - Full and differential backups **on disk**, recorded in the `msdb` of the server of the Object Explorer node. SSMS
   runs on the SQL Server machine: FastTransfer reads the backup files from there, at the paths recorded in `msdb`
   (UNC paths work from anywhere).
@@ -96,14 +98,16 @@ whole log.
 
 ## Configuration
 
-**Tools › Options › FastRestore › General**:
+**Tools › Options › FastRestore** (in SSMS 22, right in its options; in SSMS 20, the **General** page):
 
 | Option | Default |
 |---|---|
 | FastTransfer.exe | `%FASTTRANSFER_HOME%\FastTransfer.exe` (`FASTTRANSFER_HOME` is the folder), then `C:\Program Files\FastTransfer\FastTransfer.exe` |
 | Licence file | `FastTransfer.lic` next to FastTransfer.exe |
 | Allow an unsigned FastTransfer | off; turn it on only for a development build of FastTransfer |
-| Expected publisher | empty: "Architecture & Performance", the publisher of the FastTransfer releases |
+
+FastTransfer.exe must be signed by **Architecture & Performance** (the organization of the certificate, exactly): a
+FastTransfer signed by anyone else is refused, even with unsigned builds allowed.
 
 Without a usable FastTransfer or licence, the wizards open on a single screen that says what is missing, with a link
 to a trial licence. The **Output** window has a **FastRestore** pane with the extension's log; the FastTransfer logs

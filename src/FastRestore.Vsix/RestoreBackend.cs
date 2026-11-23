@@ -38,7 +38,10 @@ internal sealed class RestoreBackend : IRestoreBackend
         Source = new RestoreTarget(connection?.ServerName ?? node.Server ?? string.Empty, node.Database ?? string.Empty);
         LogDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FastRestore", "logs");
 
-        FastTransfer = FastTransferInstallation.Inspect(options.ResolveFastTransferPath(), NullIfEmpty(options.LicensePath), File.Exists, FileVersion);
+        // A release is one FastTransfer.exe with the drivers inside: the backup driver is taken out into %LOCALAPPDATA%.
+        string driverCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FastRestore", "drivers");
+        FastTransfer = FastTransferInstallation.Inspect(options.ResolveFastTransferPath(), NullIfEmpty(options.LicensePath), File.Exists, FileVersion,
+            (exe, file) => SingleFileBundle.Extract(exe, file, driverCache));
         SetupProblem = FindSetupProblem(options);
     }
 
@@ -74,7 +77,7 @@ internal sealed class RestoreBackend : IRestoreBackend
         if (FastTransfer is null || !FastTransfer.IsUsable) return FastTransfer?.Problem ?? "FastTransfer not found.";
 
         bool signed = Authenticode.IsValid(FastTransfer.Executable);
-        string? trust = FastTransferTrust.Check(signed, signed ? Authenticode.Subject(FastTransfer.Executable) : null, options.AllowUnsignedFastTransfer, NullIfEmpty(options.ExpectedPublisher));
+        string? trust = FastTransferTrust.Check(signed, signed ? Authenticode.Subject(FastTransfer.Executable) : null, options.AllowUnsignedFastTransfer);
         if (trust is not null) return trust;
         if (!signed) _log.Write($"Warning: {FastTransfer.Executable} is not signed; allowed by the FastRestore options.");
 
@@ -322,7 +325,12 @@ internal sealed class RestoreBackend : IRestoreBackend
         ThreadHelper.JoinableTaskFactory.Run(async () =>
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+#if SSMS20
             _package.ShowOptionPage(typeof(OptionsPage));
+#else
+            // SSMS 22: its own options, at the FastRestore category (the classic page is hidden there).
+            if (!UnifiedSettings.Show(_package, "fastRestore.general", _log)) _package.ShowOptionPage(typeof(OptionsPage));
+#endif
         });
     }
 

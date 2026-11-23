@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Windows.Forms;
 using FastRestore.Core;
 using FastRestore.UI;
@@ -15,7 +19,10 @@ namespace FastRestore.Vsix;
 /// </summary>
 internal sealed class ObjectExplorerMenu
 {
-    private const string RootItemName = "FastRestore.Root";
+    private const string ItemName = "FastRestore.Item";
+
+    private Image? _logo;
+    private (Color Color, Size Size) _logoKey;
 
     private readonly AsyncPackage _package;
     private readonly SsmsApi _ssms;
@@ -59,7 +66,7 @@ internal sealed class ObjectExplorerMenu
             if (_tree is null || menu is null) return;
 
             // The same strip can come back: never add the entries twice.
-            int existing = menu.Items.IndexOfKey(RootItemName);
+            int existing = menu.Items.IndexOfKey(ItemName);
             if (existing >= 0) menu.Items.RemoveAt(existing);
 
             IReadOnlyList<object> nodes = _ssms.GetSelectedNodes(_objectExplorer);
@@ -69,21 +76,72 @@ internal sealed class ObjectExplorerMenu
             ObjectExplorerNode node = ObjectExplorerNode.FromNavigationContext(_ssms.GetNavigationContext(selected));
             string? text = node.Kind switch
             {
-                NodeKind.Table => "Restore table from backup...",
-                NodeKind.Database => "Restore tables from backup...",
+                NodeKind.Table => "FastRestore Table from Backups...",
+                NodeKind.Database => "FastRestore Tables from Backups...",
                 _ => null,
             };
             if (text is null) return;
 
-            var root = new ToolStripMenuItem("FastRestore") { Name = RootItemName, ForeColor = _tree.ForeColor, BackColor = _tree.BackColor };
-            var item = new ToolStripMenuItem(text) { ForeColor = _tree.ForeColor, BackColor = _tree.BackColor };
+            var item = new ToolStripMenuItem(text)
+            {
+                Name = ItemName,
+                ForeColor = _tree.ForeColor,
+                BackColor = _tree.BackColor,
+                Image = Logo(_tree.ForeColor, menu.ImageScalingSize),
+            };
             item.Click += (_, _) => Open(node, selected);
-            root.DropDownItems.Add(item);
-            menu.Items.Add(root);
+            menu.Items.Add(item);
         }
         catch (Exception ex)
         {
             _log.Write("Context menu: " + ex);
+        }
+    }
+
+    /// <summary>
+    /// The A&amp;P logo (white artwork) used as a mask and painted with the text color of the menu, as in the windows:
+    /// dark on a light theme, light on a dark one. Kept while the theme and the DPI stay the same.
+    /// </summary>
+    private Image? Logo(Color color, Size size)
+    {
+        if (_logo is not null && _logoKey == (color, size)) return _logo;
+        try
+        {
+            using Stream? stream = typeof(ObjectExplorerMenu).Assembly.GetManifestResourceStream("FastRestore.Vsix.arpe-logo.png");
+            if (stream is null) return null;
+            using var source = new Bitmap(stream);
+            var icon = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+            using (Graphics graphics = Graphics.FromImage(icon))
+            {
+                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float scale = Math.Min((float)size.Width / source.Width, (float)size.Height / source.Height);
+                int width = (int)Math.Round(source.Width * scale), height = (int)Math.Round(source.Height * scale);
+                var target = new Rectangle((size.Width - width) / 2, (size.Height - height) / 2, width, height);
+
+                // Every pixel takes the menu text color and keeps the alpha of the artwork.
+                var matrix = new ColorMatrix(new[]
+                {
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, 1, 0 },
+                    new float[] { color.R / 255f, color.G / 255f, color.B / 255f, 0, 1 },
+                });
+                using var attributes = new ImageAttributes();
+                attributes.SetColorMatrix(matrix);
+                graphics.DrawImage(source, target, 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, attributes);
+            }
+
+            _logo?.Dispose();
+            _logo = icon;
+            _logoKey = (color, size);
+            return icon;
+        }
+        catch (Exception ex)
+        {
+            _log.Write("Menu icon: " + ex.Message);
+            return null;
         }
     }
 
@@ -95,6 +153,8 @@ internal sealed class ObjectExplorerMenu
         {
             NodeConnection? connection = _ssms.GetConnection(selected);
             var options = (OptionsPage)_package.GetDialogPage(typeof(OptionsPage));
+            // Changed meanwhile in Tools > Options (SSMS 22 writes them without this page): read them again.
+            options.LoadSettingsFromStorage();
             var backend = new RestoreBackend(node, connection, options, _package, _log);
             System.Windows.Window window = node.Kind == NodeKind.Database
                 ? new DatabaseRestoreWindow(new DatabaseRestoreViewModel(backend, node))

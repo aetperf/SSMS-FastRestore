@@ -10,7 +10,13 @@ namespace FastRestore.Vsix;
 [InstalledProductRegistration("SSMS FastRestore", "Restore single tables from SQL Server backups with FastTransfer.", "0.1.0")]
 [Guid(PackageGuidString)]
 [ProvideAutoLoad(ObjectExplorerToolWindowGuid, PackageAutoLoadFlags.BackgroundLoad)]
+#if SSMS20
 [ProvideOptionPage(typeof(OptionsPage), "FastRestore", "General", 0, 0, true)]
+#else
+// SSMS 22 shows the settings of FastRestore.registration.json in its own options instead of a link to this page.
+[ProvideOptionPage(typeof(OptionsPage), "FastRestore", "General", 0, 0, true, IsInUnifiedSettings = true, UnifiedSettingsCategoryMoniker = "fastRestore.general")]
+[ProvideSettingsManifest(PackageRelativeManifestFile = "FastRestore.registration.json")]
+#endif
 public sealed class FastRestorePackage : AsyncPackage
 {
     public const string PackageGuidString = "c8e89019-f5a6-4062-a807-ddafd36de670";

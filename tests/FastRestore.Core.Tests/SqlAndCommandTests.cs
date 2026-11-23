@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using FastRestore.Core.Backups;
 using FastRestore.Core.Engine;
@@ -250,16 +251,39 @@ public class SqlAndCommandTests
     [Fact]
     public void Trust()
     {
-        Assert.NotNull(FastTransferTrust.Check(false, null, allowUnsigned: false, expectedPublisher: null));
-        Assert.Null(FastTransferTrust.Check(false, null, allowUnsigned: true, expectedPublisher: "ARPE"));
-        Assert.Null(FastTransferTrust.Check(true, "CN=ARPE SAS, O=ARPE", allowUnsigned: false, expectedPublisher: "arpe"));
-        Assert.NotNull(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: false, expectedPublisher: "ARPE"));
+        Assert.NotNull(FastTransferTrust.Check(false, null, allowUnsigned: false));
+        Assert.Null(FastTransferTrust.Check(false, null, allowUnsigned: true));
 
-        // Default: the publisher of the FastTransfer releases.
-        const string release = "CN=Architecture & Performance, SERIALNUMBER=815 262 803, O=Architecture & Performance, L=Lyon, C=FR";
-        Assert.Null(FastTransferTrust.Check(true, release, allowUnsigned: false, expectedPublisher: null));
-        Assert.NotNull(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: false, expectedPublisher: null));
-        Assert.NotNull(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: true, expectedPublisher: ""));
+        // The subject of the certificate of the FastTransfer 1.1.0-rc0 release.
+        const string release = "OID.1.3.6.1.4.1.311.60.2.1.3=FR, OID.1.3.6.1.4.1.311.60.2.1.2=Auvergne-Rhône-Alpes, OID.1.3.6.1.4.1.311.60.2.1.1=Lyon, " +
+                               "OID.2.5.4.15=Private Organization, CN=Architecture & Performance, SERIALNUMBER=815 262 803, O=Architecture & Performance, " +
+                               "L=Lyon, S=Auvergne-Rhône-Alpes, C=FR";
+        Assert.Null(FastTransferTrust.Check(true, release, allowUnsigned: false));
+        Assert.Null(FastTransferTrust.Check(true, "CN=\"Architecture & Performance\", O=\"Architecture & Performance\"", allowUnsigned: false));
+
+        // Signed by someone else: refused, even with unsigned builds allowed.
+        Assert.NotNull(FastTransferTrust.Check(true, "CN=Someone Else", allowUnsigned: true));
+        Assert.NotNull(FastTransferTrust.Check(true, null, allowUnsigned: false));
+        // The organization itself, not a name that contains it.
+        Assert.NotNull(FastTransferTrust.Check(true, "CN=Architecture & Performance, O=Not Architecture & Performance", allowUnsigned: false));
+        Assert.NotNull(FastTransferTrust.Check(true, "CN=x, O=\"Evil, O=Architecture & Performance\"", allowUnsigned: false));
+        Assert.NotNull(FastTransferTrust.Check(true, "CN=Architecture & Performance", allowUnsigned: false));
+    }
+
+    [Fact]
+    public void Driver_inside_a_single_file_release()
+    {
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\FT\FastTransfer.exe", @"C:\FT\FastTransfer.lic" };
+        var version = new Version(1, 1, 0, 0);
+
+        FastTransferInstallation release = FastTransferInstallation.Inspect(@"C:\FT\FastTransfer.exe", null, files.Contains, _ => version,
+            (exe, file) => exe == @"C:\FT\FastTransfer.exe" ? $@"C:\cache\id\{file}" : null);
+        Assert.True(release.IsUsable, release.Problem);
+        Assert.Equal(@"C:\cache\id\arpemsbackup_adbc_driver.dll", release.DriverPath);
+
+        Assert.Contains("not found in or next to", FastTransferInstallation.Inspect(@"C:\FT\FastTransfer.exe", null, files.Contains, _ => version, (_, _) => null).Problem);
+        Assert.Contains("could not be taken out", FastTransferInstallation.Inspect(@"C:\FT\FastTransfer.exe", null, files.Contains, _ => version,
+            (_, _) => throw new IOException("disk full")).Problem);
     }
 
     [Fact]

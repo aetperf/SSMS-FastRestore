@@ -33,7 +33,5 @@ internal sealed class OptionsPage
 
     public bool AllowUnsignedFastTransfer { get; set; }
 
-    public string ExpectedPublisher { get; set; } = string.Empty;
-
     public string? ResolveFastTransferPath() => string.IsNullOrWhiteSpace(FastTransferPath) ? null : FastTransferPath.Trim().Trim('"');
 }

@@ -26,7 +26,10 @@ public sealed class FastTransferInstallation
 
     public Version? Version { get; }
 
-    /// <summary>The ArpeMSBackup driver bundled with FastTransfer, which the engine loads to read table definitions.</summary>
+    /// <summary>
+    /// The ArpeMSBackup driver bundled with FastTransfer, which the engine loads to read table definitions: next to
+    /// FastTransfer.exe (a development build), or taken out of it into a cache folder (a release, one single file).
+    /// </summary>
     public string? DriverPath { get; }
 
     public string? LicensePath { get; }
@@ -38,7 +41,12 @@ public sealed class FastTransferInstallation
 
     /// <param name="executable">FastTransfer.exe, as configured.</param>
     /// <param name="licensePath">The licence file, as configured; default <c>FastTransfer.lic</c> next to the executable.</param>
-    public static FastTransferInstallation Inspect(string? executable, string? licensePath, Func<string, bool> fileExists, Func<string, Version?> fileVersion)
+    /// <param name="bundledFile">
+    /// For a release, a single <c>FastTransfer.exe</c> with the drivers packed inside: (executable, file name) → the
+    /// path the file was extracted to, or null (see <see cref="SingleFileBundle.Extract"/>).
+    /// </param>
+    public static FastTransferInstallation Inspect(string? executable, string? licensePath, Func<string, bool> fileExists, Func<string, Version?> fileVersion,
+        Func<string, string, string?>? bundledFile = null)
     {
         if (string.IsNullOrWhiteSpace(executable) || !Path.IsPathRooted(executable) || !fileExists(executable!))
             return new FastTransferInstallation(executable ?? string.Empty, null, null, null, "FastTransfer.exe not found: set its location in the FastRestore options.");
@@ -59,8 +67,23 @@ public sealed class FastTransferInstallation
             }
         }
 
+        string? bundleProblem = null;
+        if (driver is null && bundledFile is not null)
+        {
+            try
+            {
+                driver = bundledFile(exe, DriverFileName);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
+            {
+                bundleProblem = ex.Message;
+            }
+        }
+
         if (driver is null)
-            return new FastTransferInstallation(exe, version, null, null, $"{DriverFileName} not found next to FastTransfer.exe: reinstall FastTransfer.");
+            return new FastTransferInstallation(exe, version, null, null, bundleProblem is null
+                ? $"{DriverFileName} not found in or next to FastTransfer.exe: reinstall FastTransfer."
+                : $"{DriverFileName} could not be taken out of FastTransfer.exe: {bundleProblem}");
 
         string license = string.IsNullOrWhiteSpace(licensePath) ? Path.Combine(directory, "FastTransfer.lic") : licensePath!;
         if (!Path.IsPathRooted(license) || !fileExists(license))
