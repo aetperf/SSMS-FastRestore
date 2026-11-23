@@ -20,8 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Screen captures of the README videos (ScreenRecorder). -->
+    <!-- Screen captures of the README videos (ScreenRecorder); the Object Explorer of SSMS driven at the start of the
+         table video (DemoSsms.cs). -->
     <Reference Include="System.Drawing" />
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
   </ItemGroup>
 
   <ItemGroup>

@@ -54,8 +54,10 @@ internal static partial class Program
         {
             try
             {
-                await DatabaseDemo();
-                await TableDemo();
+                // 5th argument: "database" or "table" for one video only.
+                string only = args.Length > 4 ? args[4] : string.Empty;
+                if (only != "table") await DatabaseDemo();
+                if (only != "database") await TableDemo();
             }
             catch (Exception ex)
             {
@@ -144,19 +146,49 @@ internal static partial class Program
         window.Close();
     }
 
-    /// <summary>dbo.supplier of tpch_100, from the last differential, into the schema restore.</summary>
+    /// <summary>
+    /// dbo.supplier of tpch_100, from the last differential, into the schema restore. With SSMS 22 running, it starts
+    /// in its Object Explorer (DemoSsms.cs) and the wizard opens where SSMS opens it.
+    /// </summary>
     private static async Task TableDemo()
     {
         var node = ObjectExplorerNode.FromNavigationContext($"Server[@Name='{_server}']/Database[@Name='{DemoDatabase}']/Table[@Name='{DemoSingleTable}' and @Schema='dbo']");
         var backend = new DemoBackend(Backend(node));
         await DropEarlierDemoTables(backend, new[] { DemoSingleTable });
         var model = new RestoreWizardViewModel(backend, node);
-        var window = new RestoreWizardWindow(model) { Width = 1100, Height = 760 };
+        var window = new RestoreWizardWindow(model);
         model.ConfirmOverwrite = tables => throw new InvalidOperationException("No table should be overwritten: " + string.Join(", ", tables));
 
-        ShowForRecording(window);
-        await Until(() => !model.IsBusy && model.SelectedPoint is not null, "a restore point is selected (table)", 60);
-        StartRecording(window, "table-restore.gif");
+        SsmsScene? scene = FindSsms();
+        if (scene is null)
+        {
+            window.Width = 1100;
+            window.Height = 760;
+            ShowForRecording(window);
+            await Until(() => !model.IsBusy && model.SelectedPoint is not null, "a restore point is selected (table)", 60);
+            StartRecording(window, "table-restore.gif");
+        }
+        else
+        {
+            // Where SSMS opens the wizard: its default size, centered on the SSMS window. The video frames Object
+            // Explorer and that place, not the title bar nor the status bar of SSMS.
+            double scale = GetDpiForSystem() / 96.0;
+            double width = window.Width * scale, height = window.Height * scale;
+            double left = scene.MainWindow.Left + (scene.MainWindow.Width - width) / 2, top = scene.MainWindow.Top + (scene.MainWindow.Height - height) / 2;
+            System.Drawing.Rectangle region = System.Drawing.Rectangle.FromLTRB(
+                (int)scene.ExplorerPane.Left - 4, (int)Math.Min(scene.ExplorerPane.Top, top) - 4,
+                (int)Math.Max(left + width, scene.ExplorerPane.Right) + 4, (int)Math.Max(scene.ExplorerPane.Bottom, top + height) + 2);
+            await ObjectExplorerIntroAsync(scene, region, "table-restore.gif");
+            ClickMenuEntryShown();
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = left / scale;
+            window.Top = top / scale;
+            window.Topmost = true;
+            window.Show();
+            window.Activate();
+            await Until(() => !model.IsBusy && model.SelectedPoint is not null, "a restore point is selected (table)", 60);
+        }
+
         await Task.Delay(1500);
         await Snapshot(window, "table-1-point");
 
@@ -227,6 +259,9 @@ internal static partial class Program
     }
 
     private const int DwmwaExtendedFrameBounds = 9;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetDpiForSystem();
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct NativeRect
