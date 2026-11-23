@@ -29,6 +29,11 @@ The most recent restorable point is selected.
 
 ### Restore several tables, or dropped tables
 
+In a minute: `nation`, `region` and `part` of `tpch_100`, from its last differential backup, into the schema
+`restore`, `part` as a clustered columnstore.
+
+![Restoring three tables from a database](docs/images/database-restore.gif)
+
 **1. Pick the tables.** The grid lists the tables **found in the backup**, with their rows and sizes as recorded in
 it. A table dropped since the backup is listed like the others, and its structure comes from the backup. A table
 that cannot be restored (for example a `json` column) is marked with the reason. Below, the columns of the selected
@@ -36,16 +41,23 @@ table. **Restore to Database...** turns blue as soon as a table is picked.
 
 ![The tables of the backup](docs/images/database-1-tables.png)
 
+The ☰ button of the backup card unfolds the files read, the full (here in 6 files) then the differential, each with
+its size, and the database files the backup holds.
+
+![The backup files](docs/images/database-0-files.png)
+
 **2. Choose where they go.** By default the tables go into the same database and the same schema, with the suffix
 `_restore_{yyyyMMdd}` (the tokens are replaced by the date of the backup). Everything can be changed, for all the
 tables at once in the blue zone or table by table in the grid:
 
-- instance and database (another instance is reached with Windows authentication), schema;
+- instance and database (another instance is reached with Windows authentication), schema; the suffix may be empty in
+  another database or another schema, never onto the source table itself;
 - filegroup, compression (None, ROW, PAGE, or a clustered **Columnstore** index created before the load);
 - batch size (rows per bulk insert sub-batch), and how many tables are restored in parallel.
 
 The status column tells whether each name is free. **Only a table restored earlier by FastRestore can be overwritten**
-(Overwrite, confirmed before the restore): FastRestore never drops a table it did not create.
+(Overwrite): before the restore, a window lists the tables that will be dropped and recreated, with a red button to
+go on. FastRestore never drops a table it did not create.
 
 ![Naming and storage of the restored tables](docs/images/database-2-targets.png)
 
@@ -57,11 +69,14 @@ restore some tables again.
 
 ### Restore one table
 
+In half a minute: `dbo.supplier` of `tpch_100`, from its last differential backup, into the schema `restore`.
+
+![Restoring one table](docs/images/table-restore.gif)
+
 **1. Pick the restore point** (the calendar above).
 
 **2. Choose the restored table.** The same choices as above, for this table: instance, database, schema, suffix,
-filegroup, compression, batch size. Here the table had been restored earlier by FastRestore: it can be overwritten,
-after a confirmation.
+filegroup, compression, batch size. A table restored earlier by FastRestore can be overwritten, after a confirmation.
 
 ![The restored table](docs/images/table-2-target.png)
 
@@ -72,6 +87,8 @@ command (secrets masked). **Copy as script** copies them, to run them yourself.
 
 **4. Restore.** The log follows the transfer, **Cancel the restore** stops it, **Open the FastTransfer log** opens the
 whole log.
+
+![The table restored](docs/images/table-4-done.png)
 
 ### What is restored
 
@@ -134,7 +151,9 @@ Tests outside SSMS, both need a desktop session:
 - `.\scripts\ui-smoke.ps1` opens both wizards with a simulated backend, walks every step and saves screenshots in
   `artifacts\ui-smoke`: light and dark (SSMS 22 build), blue (SSMS 20 build). Run it after any UI change.
 - `.\scripts\ui-live.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` restores real AdventureWorks
-  tables on a test instance through the extension's backend (the screenshots of this page).
+  tables on a test instance through the extension's backend.
+- `.\scripts\ui-demo.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` records the two videos and
+  the screenshots of this page on `tpch_100` (the windows stay on top for about two minutes).
 
 ## Licence
 

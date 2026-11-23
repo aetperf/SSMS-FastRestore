@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Screen captures of the README videos (ScreenRecorder). -->
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\FastRestore.Core\FastRestore.Core.csproj" />
     <ProjectReference Include="..\..\src\FastRestore.UI\FastRestore.UI.csproj" />
     <ProjectReference Include="..\..\src\FastRestore.Engine\FastRestore.Engine.csproj" ReferenceOutputAssembly="false" Private="false" />
@@ -30,6 +35,7 @@
     <Compile Include="..\..\src\FastRestore.Vsix\RestoreBackend.cs" Link="Vsix\RestoreBackend.cs" />
     <Compile Include="..\..\src\FastRestore.Vsix\NodeConnection.cs" Link="Vsix\NodeConnection.cs" />
     <Compile Include="..\..\src\FastRestore.Vsix\Authenticode.cs" Link="Vsix\Authenticode.cs" />
+    <Compile Include="..\..\src\FastRestore.Vsix\UnifiedSettings.cs" Link="Vsix\UnifiedSettings.cs" />
     <Compile Include="..\FastRestore.UI.Smoke\Program.Kit.cs" Link="Program.Kit.cs" />
   </ItemGroup>
 
