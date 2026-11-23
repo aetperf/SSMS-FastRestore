@@ -69,7 +69,8 @@ restore some tables again.
 
 ### Restore one table
 
-In half a minute: `dbo.supplier` of `tpch_100`, from its last differential backup, into the schema `restore`.
+In half a minute, from a right-click on the table in Object Explorer: `dbo.supplier` of `tpch_100`, from its last
+differential backup, into the schema `restore`.
 
 ![Restoring one table](docs/images/table-restore.gif)
 
