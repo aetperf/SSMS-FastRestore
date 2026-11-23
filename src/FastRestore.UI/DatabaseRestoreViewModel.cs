@@ -28,7 +28,51 @@ public enum DatabaseStep
     Run,
 }
 
-/// <summary>A database file of the backup, in the header card.</summary>
+/// <summary>A backup file read (a stripe of the full or of the differential), in the panel of the header card.</summary>
+public sealed class BackupFileItem
+{
+    public BackupFileItem(string path, string kind, long? size)
+    {
+        Name = System.IO.Path.GetFileName(path);
+        Directory = System.IO.Path.GetDirectoryName(path) ?? string.Empty;
+        Path = path;
+        Kind = kind;
+        Size = size is long bytes ? Sizes.Bytes(bytes) : string.Empty;
+    }
+
+    public string Name { get; }
+
+    public string Directory { get; }
+
+    public string Path { get; }
+
+    /// <summary>"full", "full · part 2 of 3", "differential", "full + differential" (one file holding both).</summary>
+    public string Kind { get; }
+
+    public string Size { get; }
+
+    /// <summary>The files of a point, full first, then those of the differential not already listed.</summary>
+    public static IEnumerable<BackupFileItem> Of(RestorePoint point)
+    {
+        bool differential = point.Kind == RestorePointKind.Differential;
+        IReadOnlyList<string> full = point.FullFiles;
+        for (int i = 0; i < full.Count; i++)
+        {
+            bool shared = differential && point.DifferentialFiles.Contains(full[i], StringComparer.OrdinalIgnoreCase);
+            string kind = (full.Count > 1 ? $"full · part {i + 1} of {full.Count}" : "full") + (shared ? " + differential" : string.Empty);
+            yield return new BackupFileItem(full[i], kind, SizeOf(point, full[i]));
+        }
+
+        if (!differential) yield break;
+        List<string> own = point.DifferentialFiles.Where(f => !full.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
+        for (int i = 0; i < own.Count; i++)
+            yield return new BackupFileItem(own[i], own.Count > 1 ? $"differential · part {i + 1} of {own.Count}" : "differential", SizeOf(point, own[i]));
+    }
+
+    private static long? SizeOf(RestorePoint point, string file) => point.FileSizes.TryGetValue(file, out long size) ? size : null;
+}
+
+/// <summary>A database file of the backup, in the panel of the header card.</summary>
 public sealed class DatabaseFileItem
 {
     public DatabaseFileItem(DatabaseFileRecord file)
@@ -91,6 +135,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     private bool _isRunning;
     private bool _finished;
     private string? _runSummary;
+    private bool _showFiles;
 
     public DatabaseRestoreViewModel(IRestoreBackend backend, ObjectExplorerNode node)
     {
@@ -187,10 +232,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     public string BackupBadge => Point is null ? string.Empty : Point.Kind == RestorePointKind.Differential ? "Differential backup (with its full)" : Point.Set.IsCopyOnly ? "Full backup · copy-only" : "Full backup";
 
-    public string BackupFiles => Point is null ? string.Empty : string.Join("  +  ", Point.Files);
+    /// <summary>The backup files read (full, then differential), in the panel of the header card.</summary>
+    public ObservableCollection<BackupFileItem> BackupFiles { get; } = new();
 
-    /// <summary>The backup files read, one per line (tooltip of the truncated <see cref="BackupFiles"/>).</summary>
-    public string BackupFilesTip => Point is null ? string.Empty : string.Join(Environment.NewLine, Point.Files);
+    /// <summary>The panel of the backup and database files, folded at each opening of the window.</summary>
+    public bool ShowFiles { get => _showFiles; set => Set(ref _showFiles, value); }
+
 
     public string BackupServer => Point?.Set.ServerName ?? string.Empty;
 
@@ -198,7 +245,18 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     public string BackupType => Point is null ? string.Empty : Point.Kind == RestorePointKind.Differential ? "Differential" : "Full";
 
-    public string BackupSize => Point?.Set.CompressedSize is long size ? Sizes.Bytes(size) : string.Empty;
+    /// <summary>The size of the full, plus the size of the differential for a differential point.</summary>
+    public string BackupSize
+    {
+        get
+        {
+            if (Point is null) return string.Empty;
+            string Size(BackupSetRecord? set) => set?.CompressedSize is long size ? Sizes.Bytes(size) : "?";
+            return Point.Kind == RestorePointKind.Differential
+                ? $"{Size(Point.BaseFull)} (full) + {Size(Point.Set)} (diff)"
+                : Size(Point.Set);
+        }
+    }
 
     public string BackupStarted => Point?.Set.StartDate?.ToString("g", CultureInfo.CurrentCulture) ?? string.Empty;
 
@@ -305,8 +363,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }
     }
 
-    /// <summary>Asks the user to confirm (overwriting tables); set by the window. Null: yes.</summary>
-    public Func<string, bool>? Confirm { get; set; }
+    /// <summary>Asks the user to confirm overwriting these tables (<c>[db].[schema].[table]</c>); set by the window. Null: yes.</summary>
+    public Func<IReadOnlyList<string>, bool>? ConfirmOverwrite { get; set; }
 
     /// <summary>Applied to every table: its source schema, or one schema of the target database for all.</summary>
     public string DefaultSchema
@@ -453,13 +511,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
                 await LoadTablesAsync();
                 break;
             case DatabaseStep.Targets:
-                var replaced = Targets.Where(t => t.Overwrite).ToList();
-                if (replaced.Count > 0 && Confirm?.Invoke(
-                        $"{replaced.Count} table(s) restored earlier by FastRestore will be DROPPED and recreated:{Environment.NewLine}{Environment.NewLine}" +
-                        string.Join(Environment.NewLine, replaced.Take(15).Select(t => $"  [{t.TargetDatabase}].[{t.TargetSchema}].[{t.TargetName}]")) +
-                        (replaced.Count > 15 ? Environment.NewLine + "  ..." : string.Empty) +
-                        $"{Environment.NewLine}{Environment.NewLine}Their current rows are lost. Continue?") == false)
-                    break;
+                List<string> replaced = Targets.Where(t => t.Overwrite).Select(t => $"[{t.TargetDatabase}].[{t.TargetSchema}].[{t.TargetName}]").ToList();
+                if (replaced.Count > 0 && ConfirmOverwrite?.Invoke(replaced) == false) break;
                 Step = DatabaseStep.Run;
                 await RunAsync();
                 break;
@@ -518,7 +571,13 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     private void RaiseHeader()
     {
-        foreach (string name in new[] { nameof(BackupBadge), nameof(BackupFiles), nameof(BackupFilesTip), nameof(BackupServer), nameof(BackupVersion), nameof(BackupType), nameof(BackupSize), nameof(BackupStarted), nameof(BackupFinished), nameof(BackupCompressed), nameof(BackupCopyOnly) })
+        BackupFiles.Clear();
+        if (Point is not null)
+        {
+            foreach (BackupFileItem file in BackupFileItem.Of(Point)) BackupFiles.Add(file);
+        }
+
+        foreach (string name in new[] { nameof(BackupBadge), nameof(BackupServer), nameof(BackupVersion), nameof(BackupType), nameof(BackupSize), nameof(BackupStarted), nameof(BackupFinished), nameof(BackupCompressed), nameof(BackupCopyOnly) })
             Raise(name);
     }
 
@@ -563,7 +622,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     private async Task RefreshTargetsAsync()
     {
         if (Step != DatabaseStep.Targets || Point is null || Target.Target is not RestoreTarget target) return;
-        SuffixProblem = RestoreNaming.CheckSuffix(Suffix, allowEmpty: !Target.IsSource);
+        // Empty is allowed: each row then checks it is not its own source table (another database or schema).
+        SuffixProblem = RestoreNaming.CheckSuffix(Suffix, allowEmpty: true);
         if (SuffixProblem is not null)
         {
             RaiseTargets();
@@ -589,9 +649,10 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     {
         if (Point is null || Target.Target is not RestoreTarget target) return;
         row.TargetDatabase = target.Database;
-        string? name = RestoreNaming.TargetName(row.Name, Suffix, Point.FinishDate, out string? problem, allowEmptySuffix: !Target.IsSource);
+        string? name = RestoreNaming.TargetName(row.Name, Suffix, Point.FinishDate, out string? problem, allowEmptySuffix: true);
         row.TargetName = name ?? string.Empty;
         row.State = name is null ? TargetState.ExistsOther
+            : RestoreNaming.IsSourceTable(Target.IsSource, row.Schema, row.Name, row.TargetSchema, name) ? TargetState.SameAsSource
             : !Target.HasSchema(row.TargetSchema) ? TargetState.SchemaMissing
             : RestoreTargets.StateOf(row.TargetSchema, name, _existing);
         if (problem is not null) SuffixProblem = problem;

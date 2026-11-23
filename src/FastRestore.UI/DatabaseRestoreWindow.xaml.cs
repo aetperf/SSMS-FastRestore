@@ -15,7 +15,7 @@ public partial class DatabaseRestoreWindow : Window
         Language = System.Windows.Markup.XmlLanguage.GetLanguage(System.Globalization.CultureInfo.CurrentCulture.IetfLanguageTag);
         InitializeComponent();
         model.CloseRequested += (_, _) => Close();
-        model.Confirm = message => MessageBox.Show(this, message, "FastRestore", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        model.ConfirmOverwrite = tables => ConfirmOverwriteWindow.Ask(this, tables);
         Loaded += async (_, _) => await model.StartAsync();
     }
 

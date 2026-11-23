@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -69,7 +70,7 @@ internal static partial class Program
         var window = new DatabaseRestoreWindow(model);
         int confirmations = 0;
         bool answer = true;
-        model.Confirm = _ => { confirmations++; return answer; };
+        model.ConfirmOverwrite = _ => { confirmations++; return answer; };
         Show(window);
 
         await Until(() => !model.IsBusy && model.Picker.SelectedPoint is not null, "a restore point is selected");
@@ -91,6 +92,18 @@ internal static partial class Program
         await Until(() => !model.IsBusy && model.Tables.Count > 0, "the tables of the backup are listed", 20);
         Check(model.Step == DatabaseStep.Tables, "Tables step");
         Check(model.DatabaseFiles.Count == 3, "three database files");
+
+        // The backup and database files: folded at first, ☰ unfolds them; the size is the full's plus the diff's.
+        ToggleButton filesToggle = (ToggleButton)window.FindName("FilesToggle");
+        Check(!model.ShowFiles && filesToggle.IsChecked == false, "the files panel is folded when the window opens");
+        Check(model.BackupFiles.Count == 2 && model.BackupFiles[0].Kind == "full" && model.BackupFiles[1].Kind == "differential", "the full then the diff in the backup files");
+        Check(model.BackupFiles[0].Size.Length > 0 && model.BackupFiles[1].Size.Length > 0, "the size of each backup file");
+        Check(model.BackupSize.Contains("(full) + ") && model.BackupSize.EndsWith("(diff)"), "backup size: full + diff: " + model.BackupSize);
+        filesToggle.IsChecked = true;
+        await Task.Delay(100);
+        Check(model.ShowFiles, "☰ unfolds the files panel");
+        await Snapshot(window, "db-2b-files");
+        filesToggle.IsChecked = false;
 
         // "Restore to Database..." is off and grey until a table is picked, then on and blue.
         await Task.Delay(100);
@@ -151,6 +164,16 @@ internal static partial class Program
         returns.TargetSchema = "archive";
         await Until(() => returns.TargetSchema == "archive" && returns.State == TargetState.Free, "one table goes to another schema");
         Check(model.CanGoNext, "ready to restore");
+
+        // An empty suffix in the source database: allowed for the table in another schema, never onto a source table.
+        model.Suffix = string.Empty;
+        await Until(() => orders.State == TargetState.SameAsSource, "an empty suffix in the same schema is the source table itself");
+        Check(model.SuffixProblem is null && returns.TargetName == "Returns" && returns.State != TargetState.SameAsSource,
+            "in another schema of the same database the suffix may be empty");
+        Check(orders.Status.Contains("Source table itself") && !model.CanGoNext, "the source table itself blocks the restore");
+        await Snapshot(window, "db-3d-empty-suffix");
+        model.Suffix = "_restore_{yyyyMMdd_HHmm}";
+        await Until(() => model.Targets.All(t => t.State == TargetState.Free), "the suffix is back");
 
         // Storage: ARCHIVE for all, Columnstore for all; Customers has an xml column: PAGE, with a note.
         await Until(() => model.Target.HasFilegroup("ARCHIVE"), "the filegroups of SalesDb are listed");
@@ -229,6 +252,19 @@ internal static partial class Program
         await Until(() => model.Finished, "the overwrite restores end", 30);
         Check(confirmations == 2, "the overwrite was confirmed");
         lock (backend.Sql) Check(backend.Sql.Any(s => s.Contains("DROP TABLE [Sales].[Orders_restore_")), "the restored table was dropped before being recreated");
+
+        // The confirmation itself: the tables listed, a red button, Cancel as the default button.
+        var confirm = new ConfirmOverwriteWindow(new[] { "[SalesDb].[Sales].[Orders_restore_20261120]", "[SalesDb].[Sales].[OrderLines_restore_20261120]", "[SalesDb].[archive].[Returns]" }) { Owner = window };
+        confirm.Show();
+        await Task.Delay(200);
+        Button overwrite = Find<Button>(confirm, b => b.Content is string s && s.StartsWith("Overwrite"));
+        Button cancel = Find<Button>(confirm, b => (b.Content as string) == "Cancel");
+        Check((string)overwrite.Content == "Overwrite 3 tables" && overwrite.Background is SolidColorBrush red && red.Color == Color.FromRgb(0xC4, 0x2B, 0x1C),
+            "the overwrite button is red and counts the tables");
+        Check(cancel.IsDefault && cancel.IsCancel && !overwrite.IsDefault, "Cancel is the default button");
+        Check(Find<ListBox>(confirm, l => true).Items.Count == 3, "the tables are listed");
+        await Snapshot(confirm, "db-6-confirm-overwrite");
+        confirm.Close();
         window.Close();
     }
 
@@ -262,7 +298,7 @@ internal static partial class Program
         var model = new RestoreWizardViewModel(backend, node);
         var window = new RestoreWizardWindow(model);
         int confirmations = 0;
-        model.Confirm = _ => { confirmations++; return true; };
+        model.ConfirmOverwrite = _ => { confirmations++; return true; };
         Show(window);
 
         await Until(() => !model.IsBusy && model.SelectedPoint is not null, "a restore point is selected");
@@ -272,6 +308,15 @@ internal static partial class Program
         // Orders_restore_<date> already exists, restored earlier by FastRestore: Overwrite is offered, the name is not usable as is.
         await Until(() => model.CanOverwrite, "an earlier FastRestore table offers Overwrite");
         Check(!model.NameIsFree && (model.NameStatus ?? string.Empty).Contains("tick Overwrite"), "the existing name asks for Overwrite");
+
+        // An empty suffix: the table itself in its own schema, a usable name in another schema of the same database.
+        model.Suffix = string.Empty;
+        await Until(() => (model.NameStatus ?? string.Empty).Contains("source table itself"), "an empty suffix in the same schema is the table itself");
+        Check(!model.NameIsFree && model.TargetName is null, "the table itself is never a target");
+        model.TargetSchema = "archive";
+        await Until(() => model.NameIsFree && model.TargetName == "Orders", "in another schema the suffix may be empty");
+        model.TargetSchema = "Sales";
+
         model.Suffix = "_restore_{yyyyMMdd_HHmm}";
         await Until(() => model.NameIsFree, "the target name is free");
         await Snapshot(window, "table-2-target");

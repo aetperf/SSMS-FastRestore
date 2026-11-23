@@ -271,6 +271,20 @@ public class SqlAndCommandTests
     }
 
     [Fact]
+    public void An_empty_suffix_never_targets_the_source_table()
+    {
+        Assert.Null(RestoreNaming.CheckSuffix("", allowEmpty: true));
+        Assert.NotNull(RestoreNaming.CheckSuffix("", allowEmpty: false));
+
+        // Same database: only another schema (or name) makes it usable.
+        Assert.True(RestoreNaming.IsSourceTable(sameDatabase: true, "Sales", "Orders", "sales", "ORDERS"));
+        Assert.False(RestoreNaming.IsSourceTable(sameDatabase: true, "Sales", "Orders", "archive", "Orders"));
+        Assert.False(RestoreNaming.IsSourceTable(sameDatabase: true, "Sales", "Orders", "Sales", "Orders_restore_20261120"));
+        // Another database (or instance): always usable.
+        Assert.False(RestoreNaming.IsSourceTable(sameDatabase: false, "Sales", "Orders", "Sales", "Orders"));
+    }
+
+    [Fact]
     public void Driver_inside_a_single_file_release()
     {
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\FT\FastTransfer.exe", @"C:\FT\FastTransfer.lic" };

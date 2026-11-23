@@ -282,8 +282,8 @@ public sealed class RestoreWizardViewModel : ObservableObject
         }
     }
 
-    /// <summary>Asks the user to confirm (overwriting the table); set by the window. Null: yes.</summary>
-    public Func<string, bool>? Confirm { get; set; }
+    /// <summary>Asks the user to confirm overwriting the table (<c>[db].[schema].[table]</c>); set by the window. Null: yes.</summary>
+    public Func<IReadOnlyList<string>, bool>? ConfirmOverwrite { get; set; }
 
     public string TargetSchema
     {
@@ -441,10 +441,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
                 await PrepareSummaryAsync();
                 break;
             case WizardStep.Summary:
-                if (Overwrite && Confirm?.Invoke(
-                        $"[{_destination?.Database}].[{TargetSchema}].[{TargetName}], restored earlier by FastRestore, will be DROPPED and recreated.{Environment.NewLine}{Environment.NewLine}" +
-                        "Its current rows are lost. Continue?") == false)
-                    break;
+                if (Overwrite && ConfirmOverwrite?.Invoke(new[] { $"[{_destination?.Database}].[{TargetSchema}].[{TargetName}]" }) == false) break;
                 Step = WizardStep.Run;
                 await RunAsync();
                 break;
@@ -479,7 +476,14 @@ public sealed class RestoreWizardViewModel : ObservableObject
             return;
         }
 
-        TargetName = RestoreNaming.TargetName(_node.Table, Suffix, SelectedPoint.Point.FinishDate, out string? problem, allowEmptySuffix: !Target.IsSource);
+        // An empty suffix is fine in another database or another schema: never the source table itself.
+        TargetName = RestoreNaming.TargetName(_node.Table, Suffix, SelectedPoint.Point.FinishDate, out string? problem, allowEmptySuffix: true);
+        if (TargetName is not null && RestoreNaming.IsSourceTable(Target.IsSource, _node.Schema ?? string.Empty, _node.Table, TargetSchema, TargetName))
+        {
+            TargetName = null;
+            problem = RestoreNaming.SourceTableProblem;
+        }
+
         if (TargetName is null)
         {
             NameStatus = "✖ " + problem;

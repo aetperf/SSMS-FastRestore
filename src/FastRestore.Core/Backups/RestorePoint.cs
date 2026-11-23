@@ -48,6 +48,15 @@ public sealed class RestorePoint
     /// <summary>Every file FastTransfer reads, full first: all stripes of the full, then of the differential.</summary>
     public IReadOnlyList<string> Files { get; internal set; } = Array.Empty<string>();
 
+    /// <summary>The files of the full backup read: the point's own, or those of the base full of a differential.</summary>
+    public IReadOnlyList<string> FullFiles { get; internal set; } = Array.Empty<string>();
+
+    /// <summary>For a differential, its own files (one may also hold the full).</summary>
+    public IReadOnlyList<string> DifferentialFiles { get; internal set; } = Array.Empty<string>();
+
+    /// <summary>The size on disk of each file of <see cref="Files"/> found.</summary>
+    public IReadOnlyDictionary<string, long> FileSizes { get; internal set; } = new Dictionary<string, long>();
+
     /// <summary>The directory holding <see cref="Files"/>, when they are all in one.</summary>
     public string? Directory { get; internal set; }
 

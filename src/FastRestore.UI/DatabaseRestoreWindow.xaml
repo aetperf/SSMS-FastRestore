@@ -91,7 +91,7 @@
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="340" />
+              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
               <StackPanel Orientation="Horizontal">
@@ -99,14 +99,11 @@
                   <TextBlock Text="DB" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"
                              Foreground="{DynamicResource {x:Static local:Accent.Text}}" />
                 </Border>
-                <StackPanel VerticalAlignment="Center">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding DatabaseName}" FontSize="18" FontWeight="SemiBold" Margin="0,0,10,0" />
-                    <Border Style="{StaticResource FR.Badge}">
-                      <TextBlock Text="{Binding BackupBadge}" Style="{StaticResource FR.BadgeText}" />
-                    </Border>
-                  </StackPanel>
-                  <TextBlock Text="{Binding BackupFiles}" ToolTip="{Binding BackupFilesTip}" Style="{StaticResource FR.Muted}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding DatabaseName}" FontSize="18" FontWeight="SemiBold" Margin="0,0,10,0" />
+                  <Border Style="{StaticResource FR.Badge}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding BackupBadge}" Style="{StaticResource FR.BadgeText}" />
+                  </Border>
                 </StackPanel>
               </StackPanel>
               <UniformGrid Columns="4" Margin="52,10,0,0">
@@ -120,8 +117,34 @@
                 <StackPanel><TextBlock Text="Copy-only" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupCopyOnly}" Style="{StaticResource Value}" /></StackPanel>
               </UniformGrid>
             </StackPanel>
-            <Border Grid.Column="1" Style="{StaticResource FR.Card}" Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" Padding="10,8">
+            <!-- The backup files and the database files: folded at each opening, ☰ unfolds them. -->
+            <DockPanel Grid.Column="1" VerticalAlignment="Top">
+              <ToggleButton x:Name="FilesToggle" DockPanel.Dock="Top" HorizontalAlignment="Right" Style="{StaticResource FR.Toggle}"
+                            IsChecked="{Binding ShowFiles, Mode=TwoWay}" Padding="8,4" Margin="12,0,0,0"
+                            ToolTip="Backup files and database files" AutomationProperties.Name="Backup files and database files">
+                <TextBlock Text="&#xE700;" FontFamily="Segoe MDL2 Assets" FontSize="14" />
+              </ToggleButton>
+            <Border Style="{StaticResource FR.Card}" Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" Padding="10,8"
+                    Width="400" Margin="12,6,0,0" Visibility="{Binding ShowFiles, Converter={StaticResource VisibleWhen}}">
               <StackPanel>
+                <TextBlock Text="Backup files" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <ItemsControl ItemsSource="{Binding BackupFiles}" Margin="0,0,0,8">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid Margin="0,0,0,6" ToolTip="{Binding Path}">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*" />
+                          <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                          <TextBlock TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Kind, Mode=OneWay}" FontSize="10" /></TextBlock>
+                          <TextBlock Text="{Binding Directory}" Style="{StaticResource FR.Muted}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding Size}" FontWeight="SemiBold" Margin="8,0,0,0" HorizontalAlignment="Right" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
                 <TextBlock Text="Database files in the backup" FontWeight="SemiBold" Margin="0,0,0,6" />
                 <ItemsControl ItemsSource="{Binding DatabaseFiles}">
                   <ItemsControl.ItemTemplate>
@@ -145,6 +168,7 @@
                 </ItemsControl>
               </StackPanel>
             </Border>
+            </DockPanel>
           </Grid>
         </Border>
 
@@ -263,7 +287,7 @@
                      ToolTip="Rows per INSERT BULK sub-batch of the target driver (FastTransfer's --batchsize has no effect on adbc_mssql), 1 to 100,000,000; each table can still be changed in the grid. Columnstore: 102,400 or more for compressed rowgroups." />
             <TextBlock Text="rows" VerticalAlignment="Center" Margin="6,0,0,0" Style="{StaticResource FR.Muted}" />
           </StackPanel>
-          <TextBlock Text="Tokens: {yyyyMMdd}, {HHmm}, {yyyyMMdd_HHmm}, replaced by the date of the backup restored; the suffix may be empty in another database. Only a table restored earlier by FastRestore can be overwritten."
+          <TextBlock Text="Tokens: {yyyyMMdd}, {HHmm}, {yyyyMMdd_HHmm}, replaced by the date of the backup restored; the suffix may be empty in another database or another schema. Only a table restored earlier by FastRestore can be overwritten."
                      Style="{StaticResource FR.Muted}" Margin="0,6,0,0" TextWrapping="Wrap" />
           <TextBlock Text="{Binding SuffixProblem}" Foreground="{StaticResource FR.Failed}" Visibility="{Binding SuffixProblem, Converter={StaticResource VisibleWhen}}" Margin="0,4,0,0" />
           </StackPanel>
@@ -312,7 +336,14 @@
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
             <DataGridTextColumn Header="Restored table" Binding="{Binding TargetName, Mode=OneWay}" Width="3*" ElementStyle="{StaticResource FR.TextCell}" />
-            <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="4*" ElementStyle="{StaticResource FR.TextCell}" />
+            <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="4*">
+              <!-- A long status is cut: the whole of it in a tooltip. -->
+              <DataGridTextColumn.ElementStyle>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource FR.TextCell}">
+                  <Setter Property="ToolTip" Value="{Binding Status, Mode=OneWay}" />
+                </Style>
+              </DataGridTextColumn.ElementStyle>
+            </DataGridTextColumn>
             <DataGridTemplateColumn Width="100" CanUserSort="False">
               <DataGridTemplateColumn.HeaderTemplate>
                 <DataTemplate>

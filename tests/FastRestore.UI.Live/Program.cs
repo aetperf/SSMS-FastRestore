@@ -95,7 +95,7 @@ internal static partial class Program
         var node = ObjectExplorerNode.FromNavigationContext($"Server[@Name='{_server}']/Database[@Name='{_database}']");
         var model = new DatabaseRestoreViewModel(Backend(node), node);
         var window = new DatabaseRestoreWindow(model);
-        model.Confirm = message => { _log.Write("Confirmed: " + message); return true; };
+        model.ConfirmOverwrite = tables => { _log.Write("Confirmed the overwrite of " + string.Join(", ", tables)); return true; };
         Show(window);
 
         await Until(() => !model.IsBusy && model.Picker.SelectedPoint is not null, "a restore point is selected", 60);
@@ -158,7 +158,7 @@ internal static partial class Program
         var model = new RestoreWizardViewModel(Backend(node), node);
         var window = new RestoreWizardWindow(model);
         int confirmations = 0;
-        model.Confirm = message => { confirmations++; _log.Write("Confirmed: " + message); return true; };
+        model.ConfirmOverwrite = tables => { confirmations++; _log.Write("Confirmed the overwrite of " + string.Join(", ", tables)); return true; };
         Show(window);
 
         await Until(() => !model.IsBusy && model.SelectedPoint is not null, "a restore point is selected (table)", 60);

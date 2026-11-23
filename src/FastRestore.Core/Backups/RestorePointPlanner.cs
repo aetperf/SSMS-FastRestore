@@ -77,6 +77,8 @@ public static class RestorePointPlanner
             var point = new RestorePoint(set, baseFull);
 
             var (files, reason, detail) = OwnFiles(set);
+            if (set.IsDifferential) point.DifferentialFiles = files;
+            else point.FullFiles = files;
             if (reason != NotRestorableReason.None) return Result(point, files, reason, detail);
 
             var read = new List<BackupSetRecord> { set };
@@ -91,6 +93,7 @@ public static class RestorePointPlanner
                     return Result(point, files, NotRestorableReason.BaseFullNotRestorable, probe.Describe());
                 }
 
+                point.FullFiles = baseFiles;
                 files = baseFiles.Concat(files.Where(f => !baseFiles.Contains(f, StringComparer.OrdinalIgnoreCase))).ToList();
                 read.Add(baseFull);
             }
@@ -125,9 +128,16 @@ public static class RestorePointPlanner
             _ => "file or partial backup",
         };
 
-        private static RestorePoint Result(RestorePoint point, List<string> files, NotRestorableReason reason, string? detail)
+        private RestorePoint Result(RestorePoint point, List<string> files, NotRestorableReason reason, string? detail)
         {
             point.Files = files;
+            var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            foreach (string file in files.Concat(point.FullFiles).Concat(point.DifferentialFiles))
+            {
+                if (State(file).Length is long length) sizes[file] = length;
+            }
+
+            point.FileSizes = sizes;
             point.Reason = reason;
             point.Detail = detail;
             return point;
