@@ -1,0 +1,45 @@
+<#
+.SYNOPSIS
+  Records the two videos of the README (animated GIFs) and takes its screenshots, on a live test instance.
+
+.DESCRIPTION
+  Runs tests\FastRestore.UI.Live in --demo mode: the FastRestore windows, outside SSMS, with the extension's real
+  backend against tpch_100 (SSMS 22 light theme). The windows are driven as a user would, with a very large pointer:
+  - database-restore.gif: nation, region and part from the last differential, into the schema restore, part as a
+    clustered columnstore; the backup files unfolded with the menu button, then folded;
+  - table-restore.gif: dbo.supplier from the last differential, into the schema restore.
+  The windows stay on top while recording (about two minutes): do not cover them. The tables of an earlier take are
+  dropped first, only if FastRestore created them. The FastTransfer output shown carries no personal data.
+  The GIFs and screenshots are copied into docs\images.
+
+.EXAMPLE
+  .\scripts\ui-demo.ps1 -FastTransfer D:\FastTransfer\preview\FastTransfer.exe -License D:\FastTransfer\latest\FastTransfer.lic
+#>
+param(
+    [Parameter(Mandatory)] [string] $FastTransfer,
+    [Parameter(Mandatory)] [string] $License,
+    [string] $Server = 'localhost\SS2025',
+    [string] $Output = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\ui-demo')
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
+& $msbuild (Join-Path $root 'tests\FastRestore.UI.Live\FastRestore.UI.Live.csproj') -restore -nologo -v:minimal -p:Configuration=Debug
+if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
+
+$exe = Join-Path $root 'tests\FastRestore.UI.Live\bin\Debug\net472\FastRestore.UI.Live.exe'
+if (Test-Path $Output) { Remove-Item (Join-Path $Output '*') -Include *.gif, *.png, result-demo.txt -Force }
+New-Item -ItemType Directory -Force $Output | Out-Null
+$process = Start-Process -FilePath $exe -ArgumentList @('--demo', "`"$Output`"", $Server, "`"$FastTransfer`"", "`"$License`"") -Wait -PassThru
+$result = Get-Content (Join-Path $Output 'result-demo.txt') -Raw
+Write-Host "exit $($process.ExitCode): $result"
+if ($process.ExitCode -ne 0) { exit 1 }
+
+# Into the README: the videos as they are, the screenshots without the theme suffix.
+$images = Join-Path $root 'docs\images'
+New-Item -ItemType Directory -Force $images | Out-Null
+Copy-Item (Join-Path $Output '*.gif') $images -Force
+Get-ChildItem $Output -Filter '*-light.png' | ForEach-Object { Copy-Item $_.FullName (Join-Path $images ($_.Name -replace '-light\.png$', '.png')) -Force }
+Get-ChildItem $images -Include *.gif, *.png -Recurse | Sort-Object Name | Format-Table Name, @{ n = 'KB'; e = { [int]($_.Length / 1KB) } } -AutoSize
