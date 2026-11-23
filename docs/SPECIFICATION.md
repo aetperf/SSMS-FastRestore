@@ -23,8 +23,8 @@ La lecture des `.bak` se fait **sans instance SQL Server intermédiaire** grâce
 
 | # | Point d'entrée | Scénario |
 |---|---|---|
-| UC1 | Clic droit sur une **table** → *FastRestore › Restaurer la table…* | Des lignes ont été modifiées / supprimées par erreur : on récupère l'état de la table au jour J-n dans `dbo.Orders_restore_20261120`, pour comparer ou réinjecter. |
-| UC2 | Clic droit sur une **base** → *FastRestore › Restaurer des tables…* | Une ou plusieurs tables ont été **droppées**, ou on veut plusieurs tables d'un coup : choix du jour, puis des tables parmi celles trouvées **dans le backup**, avec leurs statistiques ; structure recréée depuis le backup. |
+| UC1 | Clic droit sur une **table** → *FastRestore Table from Backups…* | Des lignes ont été modifiées / supprimées par erreur : on récupère l'état de la table au jour J-n dans `dbo.Orders_restore_20261120`, pour comparer ou réinjecter. |
+| UC2 | Clic droit sur une **base** → *FastRestore Tables from Backups…* | Une ou plusieurs tables ont été **droppées**, ou on veut plusieurs tables d'un coup : choix du jour, puis des tables parmi celles trouvées **dans le backup**, avec leurs statistiques ; structure recréée depuis le backup. |
 | UC3 | Les deux | **Générer le script** (DDL + commandes FastTransfer) au lieu d'exécuter. |
 
 ### 1.2 Contexte d'utilisation retenu
@@ -101,7 +101,7 @@ Vérifiés dans les dépôts locaux `FastTransfer` (PR #128, v1.1.0) et `ArpeMSB
 
 ### 3.1 UC1 — depuis une table
 
-1. Clic droit sur `dbo.Orders` → **FastRestore › Restaurer la table…**
+1. Clic droit sur `dbo.Orders` → **FastRestore Table from Backups…** (entrée directe du menu contextuel, avec le logo A&P peint dans la couleur du texte du menu ; pas de sous-menu).
 2. **Point de restauration** : calendrier + frise de la journée (§ 4).
 3. **Cible** : instance et base (par défaut celles du nœud), schéma (par défaut celui de la table), suffixe (`_restore_{yyyyMMdd}`), nom résultant affiché en direct (✔ disponible / ✖ existe déjà).
 4. **Options avancées** (repliées, § 6).
@@ -112,7 +112,7 @@ Vérifiés dans les dépôts locaux `FastTransfer` (PR #128, v1.1.0) et `ArpeMSB
 
 Livré (J3, 2026-11-22), sur le modèle de la maquette fournie, en thème clair et sombre, sans aperçu des données.
 
-1. Clic droit sur la base → **FastRestore › Restore tables from backup…**
+1. Clic droit sur la base → **FastRestore Tables from Backups…**
 2. **Point de restauration** : calendrier et frise (composant commun aux deux assistants).
 3. **Tables** :
    - **Carte d'en-tête** (msdb) : base, badge du type de backup, fichiers lus, serveur, version de SQL Server, type, taille, début, fin (durée), compression, copy-only ; carte **Database files** (`msdb.dbo.backupfile` : nom logique, filegroup, chemin, taille, part dans le backup).
@@ -137,6 +137,8 @@ En-tête des fenêtres : logo arpe.io (masque du logo peint à la couleur du tex
 La structure vient du catalogue du backup : colonnes stockées avec leur type, colonnes calculées non persistées avec leur définition **du backup** (donc aussi pour une table droppée). La version lue par le driver est comparée au point choisi avant tout chargement.
 
 **Driver** : le moteur liste les tables avec le driver ArpeMSBackup livré avec FastTransfer, qui doit être en 0.4.0 ou plus (catalogue) ; il n'y a pas d'option pour en désigner un autre. Avec un FastTransfer qui embarque un driver plus ancien, la liste échoue avec un message qui demande de mettre FastTransfer à jour.
+
+Où est ce driver : à côté de `FastTransfer.exe` pour un build de développement ; **dans** `FastTransfer.exe` pour une release, publiée en un seul fichier (.NET single-file, 1.1.0-rc0 : 261 Mo, drivers non compressés). FastRestore lit alors le manifeste du bundle (format de l'hôte .NET, version 6) et extrait `arpemsbackup_adbc_driver.dll` dans `%LOCALAPPDATA%\FastRestore\drivers\<id du bundle>\`, sans le réécrire s'il est déjà là à l'identique (`SingleFileBundle`). Le driver n'est pas signé à part : sa confiance vient de la signature de `FastTransfer.exe`, qui couvre le bundle (§ 10). FastTransfer, lui, décompresse tout son contenu dans `%TEMP%\.net\FastTransfer\<id>\` à son premier lancement : près d'une minute quand quatre tables partent en même temps, quelques secondes ensuite.
 
 ### 3.3 Règles bloquantes
 
@@ -231,7 +233,7 @@ La première lecture d'un backup par le driver l'**indexe** (lecture complète d
 
 - Un plantage du code natif (backup corrompu…) ne fait pas tomber SSMS.
 - Aucun conflit d'assemblies (Apache.Arrow, System.Memory…) avec SSMS et ses autres extensions.
-- La VSIX ne contient que du code managé open source ; le driver commercial n'est chargé que hors de SSMS, depuis l'installation de FastTransfer.
+- La VSIX ne contient que du code managé open source ; le driver commercial n'est chargé que hors de SSMS, depuis l'installation de FastTransfer (ou extrait de son exe single-file).
 - Le moteur est testable et utilisable seul (`FastRestore.Engine.exe tables --dir … --files …`).
 
 ### 5.2 Briques réutilisées
@@ -389,7 +391,7 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 ## 10. Sécurité
 
 - **Aucun binaire commercial dans la VSIX.** FastTransfer est localisé par : page d'options, variable `FASTTRANSFER_HOME`, emplacements d'installation standard (pas le `PATH` ni le répertoire courant).
-- Avant chaque lancement : **signature Authenticode** de `FastTransfer.exe` (éditeur ARPE attendu) et version ≥ 1.1.0 ; même contrôle sur la DLL du driver chargée par le moteur.
+- Avant chaque lancement : **signature Authenticode** de `FastTransfer.exe` et version ≥ 1.1.0. L'éditeur n'est pas paramétrable : l'organisation (`O=`) du certificat doit être exactement **Architecture & Performance** (pas un sujet qui contient seulement ce nom). Seule option : autoriser un FastTransfer non signé, pour les builds de développement ; un exe signé par quelqu'un d'autre reste refusé. Le driver chargé par le moteur vient de ce `FastTransfer.exe` (à côté, ou extrait du bundle signé, § 4).
 - **Secrets** : jamais sur la ligne de commande, dans les logs, les scripts générés ni la configuration ; mot de passe du certificat protégé par DPAPI utilisateur s'il est mémorisé.
 - **Injection SQL** : identifiants via `QUOTENAME`, valeurs paramétrées.
 - **Rien de destructif sur l'existant** : pas de `DROP` / `TRUNCATE` sur un objet que l'extension n'a pas créé.
@@ -440,7 +442,8 @@ docs/
 - **Une seule VSIX, sans référence aux assemblies de SSMS à la compilation.** `SqlWorkbench.Interfaces.dll` n'existe pas en paquet NuGet et ne peut pas être copiée dans le dépôt ; installer SSMS sur un runner CI serait trop lourd. L'extension atteint donc par réflexion, dans les assemblies chargées par SSMS, les quelques membres qu'elle utilise, listés dans `Core/SsmsContract.cs`, et résolus une fois au démarrage (`SsmsApi`). Un membre introuvable est journalisé et les menus restent désactivés. Les mêmes noms servent pour SSMS 21 et 22 : pas d'adaptateur par version.
 - **Tests de contrat** (`SsmsContractTests`, `MetadataLoadContext`) : vérifient chaque membre contre l'installation SSMS locale, sans la charger ; sautés quand SSMS est absent (CI). À relancer après chaque mise à jour de SSMS.
 - Requêtes SQL : le `Microsoft.Data.SqlClient` chargé par SSMS, créé par réflexion et utilisé via `System.Data.Common.DbConnection`, à partir de la chaîne de connexion du nœud (`SqlConnectionInfo.ConnectionString`, jamais journalisée).
-- Le menu contextuel passe par la propriété non publique `Tree` du service Object Explorer (le `TreeView` WinForms) et son événement `ContextMenuStripChanged`, comme [SSMS Object Explorer Menu](https://github.com/brink-daniel/ssms-object-explorer-menu). Le nœud est identifié par son URN (`NavigationContext`), sa connexion par `INodeContext.Connection` (`SqlConnectionInfo`).
+- Le menu contextuel passe par la propriété non publique `Tree` du service Object Explorer (le `TreeView` WinForms) et son événement `ContextMenuStripChanged`, comme [SSMS Object Explorer Menu](https://github.com/brink-daniel/ssms-object-explorer-menu). Le nœud est identifié par son URN (`NavigationContext`), sa connexion par `INodeContext.Connection` (`SqlConnectionInfo`). Une seule entrée, directe (*FastRestore Table from Backups…* ou *FastRestore Tables from Backups…*), dont l'icône est le logo A&P (blanc, embarqué) utilisé comme masque et peint dans la couleur du texte du menu.
+- **Options** : *Tools › Options › FastRestore* (FastTransfer.exe, licence, FastTransfer non signé autorisé). La page (`DialogPage`) les range dans le *Settings Manager* de SSMS, sous `FastRestore.Vsix.OptionsPage.<propriété>` (`ApplicationPrivateSettings` du registre privé). SSMS 22 les affiche dans ses propres options (Unified Settings) et non derrière un lien vers l'ancienne page : `FastRestore.registration.json`, enregistré par `ProvideSettingsManifest`, les déclare, chacun synchronisé avec ce nom (`migration.pass`, store `SettingsManager`) ; la page est marquée `IsInUnifiedSettings`, ce qui la retire de l'ancien dialogue. Le bouton *FastRestore options…* ouvre donc les options de SSMS 22 à la catégorie `fastRestore.general` (`IVsUnifiedSettingsUiController2.ShowUnifiedSettingsDialog`, interne au shell, atteint par réflexion ; à défaut, l'ancien dialogue). SSMS 20 garde la page classique. Les assistants relisent les options à chaque ouverture.
 - Interface en **anglais** ; localisation française ensuite (ressources).
 
 CI GitHub Actions (`.github/workflows/ci.yml`) : un seul job `windows-latest`, sans SSMS : build de la VSIX non signée + tests unitaires (contrat sautés), artefact conservé 7 jours ; déclenché par les push sur `main` et les PR vers `main` touchant `src/`, `tests/`, les scripts ou la configuration de build ; la documentation seule ne déclenche rien. Plus tard : intégration et signature sur tag.
