@@ -152,7 +152,7 @@ internal sealed class FakeBackend : IRestoreBackend
             {
                 Table("dbo", "StockLevels", 612_408, 4032), Table("dbo", "PriceLists", 38, 2), Table("dbo", "PriceListItems", 1_102_388, 8602),
                 Table("dbo", "Employees", 2_310, 235), Table("dbo", "Departments", 41, 2), Table("dbo", "Documents", 184_220, 913_000, "heap", "[{\"column\":\"Body\",\"type\":\"json\"}]"),
-                Table("dbo", "Settings", 87, 5), Table("Sales", "Orders", 8_412_905, 263_000), Table("Sales", "OrderLines", 28_904_117, 343_000),
+                Table("dbo", "Settings", 87, 5), Table("Sales", "Orders", 8_412_905, 263_000), Table("Sales", "OrderLines", 28_904_117, 1_800_000),
                 Table("Sales", "Customers", 98_210, 1_800, "clustered", extraType: "xml"), Table("Sales", "Returns", 1_020, 40),
             },
         };

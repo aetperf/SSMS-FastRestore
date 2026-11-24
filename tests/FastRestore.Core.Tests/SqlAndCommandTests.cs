@@ -144,6 +144,19 @@ public class SqlAndCommandTests
         args = FastTransferCommand.Arguments(request).ToList();
         Assert.Equal("None", Value("--method"));
         Assert.DoesNotContain("--degree", args);
+
+        // A degree chosen for the table wins over the rows: 1 is one stream, another value runs in parallel.
+        request.ExpectedRows = 15_000_000;
+        request.Degree = 1;
+        args = FastTransferCommand.Arguments(request).ToList();
+        Assert.Equal("None", Value("--method"));
+        Assert.DoesNotContain("--degree", args);
+
+        request.ExpectedRows = 10;
+        request.Degree = -3;
+        args = FastTransferCommand.Arguments(request).ToList();
+        Assert.Equal("Physical", Value("--method"));
+        Assert.Equal("-3", Value("--degree"));
     }
 
     [Fact]

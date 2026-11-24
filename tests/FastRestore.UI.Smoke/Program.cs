@@ -192,6 +192,14 @@ internal static partial class Program
         model.DefaultBatchSize = "1 000 000";
         Check(model.Targets.All(t => t.BatchSize == 1_000_000), "the default batch size applies to every table");
         orders.BatchSizeText = "500000";
+
+        // FastTransfer's degree per table, by default from the size of its data: 1 below 500 MB, -4 up to 10 GB, -3 above.
+        Check(customers.DegreeText == "1" && orders.DegreeText == "-4" && orderLines.DegreeText == "-3",
+            $"default degrees from the data size: Customers {customers.DegreeText}, Orders {orders.DegreeText}, OrderLines {orderLines.DegreeText}");
+        orders.DegreeText = "0";
+        Check(!orders.IsReady && orders.Status.Contains("degree") && !model.CanGoNext, "an invalid degree blocks the table");
+        orders.DegreeText = "8";
+        Check(orders.IsReady && orders.Degree == 8, "a degree typed for one table");
         await Snapshot(window, "db-3c-storage");
 
         model.ParallelText = "2";
@@ -211,6 +219,9 @@ internal static partial class Program
                 "Orders loads with batches of 500,000 rows (target connection string)");
             Check(backend.Sql.Any(s => s.StartsWith("LOAD OrderLines_restore_") && s.Contains("--targetserver") && !s.Contains("--targetconnectstring")),
                 "the default batch size keeps the discrete target options");
+            Check(backend.Sql.Any(s => s.StartsWith("LOAD OrderLines_restore_") && s.Contains("--method Physical") && s.Contains("--degree -3")), "OrderLines (above 10 GB) loads with degree -3");
+            Check(backend.Sql.Any(s => s.StartsWith("LOAD Orders_restore_") && s.Contains("--method Physical") && s.Contains("--degree 8")), "Orders loads with the degree typed, 8");
+            Check(backend.Sql.Any(s => s.StartsWith("LOAD Customers_restore_") && s.Contains("--method None") && !s.Contains("--degree")), "Customers (below 500 MB) loads with one stream, method None");
         }
         Check(model.Runs.Single(r => r.Target.Name == "OrderLines").State == RunState.Failed, "OrderLines failed");
         Check(model.Runs.Single(r => r.Target.Name == "OrderLines").IsLogOpen, "the log of a failed table opens by itself");

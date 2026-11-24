@@ -1,5 +1,6 @@
 using System.Linq;
 using FastRestore.Core.Engine;
+using FastRestore.Core.FastTransfer;
 using FastRestore.Core.Restore;
 using FastRestore.Core.Sql;
 using Xunit;
@@ -109,10 +110,32 @@ public class RestoreTargetsTests
     }
 
     [Theory]
-    [InlineData(1, -2)]
-    [InlineData(4, -8)]
-    [InlineData(64, -64)]
-    public void Degree(int parallel, int degree) => Assert.Equal(degree, RestoreTargets.Degree(parallel));
+    [InlineData(null, -4)]
+    [InlineData(0L, 1)]
+    [InlineData(500L * 1024 * 1024 - 1, 1)]
+    [InlineData(500L * 1024 * 1024, -4)]
+    [InlineData(10L * 1024 * 1024 * 1024 - 1, -4)]
+    [InlineData(10L * 1024 * 1024 * 1024, -3)]
+    [InlineData(400L * 1024 * 1024 * 1024, -3)]
+    public void Default_degree_from_the_size_of_the_data(long? dataBytes, int degree) => Assert.Equal(degree, ParallelDegree.Default(dataBytes));
+
+    [Theory]
+    [InlineData("1", 1)]
+    [InlineData(" -4 ", -4)]
+    [InlineData("-64", -64)]
+    [InlineData("16", 16)]
+    [InlineData("256", 256)]
+    [InlineData("0", null)]
+    [InlineData("-65", null)]
+    [InlineData("257", null)]
+    [InlineData("", null)]
+    [InlineData("four", null)]
+    [InlineData("1.5", null)]
+    public void Degree_typed_in_the_grid(string text, int? degree)
+    {
+        Assert.Equal(degree, ParallelDegree.Parse(text, out string? problem));
+        Assert.Equal(degree is null, problem is not null);
+    }
 
     [Theory]
     [InlineData(0, "0 bytes")]
