@@ -32,6 +32,44 @@ public sealed class OptionsPage : DialogPage
     [Description("Run a FastTransfer.exe without a valid digital signature of Architecture & Performance. Only for development builds of FastTransfer.")]
     public bool AllowUnsignedFastTransfer { get; set; }
 
+#if !SSMS20
+    // The monikers of FastRestore.registration.json.
+    internal const string FastTransferPathMoniker = "fastRestore.general.fastTransferPath";
+    internal const string LicensePathMoniker = "fastRestore.general.licensePath";
+    internal const string AllowUnsignedMoniker = "fastRestore.general.allowUnsignedFastTransfer";
+
+    /// <summary>
+    /// SSMS 22: the values of Tools › Options (Unified Settings), which this page's storage does not see; a value that
+    /// cannot be read keeps the one of the Settings Manager.
+    /// </summary>
+    internal void LoadFromUnifiedSettings(IServiceProvider services, OutputLog log)
+    {
+        Microsoft.VisualStudio.Shell.ThreadHelper.ThrowIfNotOnUIThread();
+        Microsoft.VisualStudio.Utilities.UnifiedSettings.ISettingsReader? reader = UnifiedSettings.Reader(services, log);
+        if (reader is null) return;
+        FastTransferPath = Read(reader, FastTransferPathMoniker, FastTransferPath, log) ?? string.Empty;
+        LicensePath = Read(reader, LicensePathMoniker, LicensePath, log) ?? string.Empty;
+        AllowUnsignedFastTransfer = Read(reader, AllowUnsignedMoniker, AllowUnsignedFastTransfer, log);
+        log.Write($"Options (Tools > Options): FastTransfer.exe '{FastTransferPath}', licence '{LicensePath}', unsigned allowed {AllowUnsignedFastTransfer}.");
+    }
+
+    private static T Read<T>(Microsoft.VisualStudio.Utilities.UnifiedSettings.ISettingsReader reader, string moniker, T current, OutputLog log)
+    {
+        try
+        {
+            var value = reader.GetValue<T>(moniker, Microsoft.VisualStudio.Utilities.UnifiedSettings.SettingReadOptions.NoRequirements);
+            if (value.Outcome == Microsoft.VisualStudio.Utilities.UnifiedSettings.SettingRetrievalOutcome.Success) return value.Value;
+            log.Write($"Unified Settings {moniker}: {value.Outcome} {value.Message}".TrimEnd());
+        }
+        catch (Exception ex)
+        {
+            log.Write($"Unified Settings {moniker}: {ex.Message}");
+        }
+
+        return current;
+    }
+#endif
+
     /// <summary>The configured FastTransfer.exe, or the default locations.</summary>
     public string? ResolveFastTransferPath()
     {
