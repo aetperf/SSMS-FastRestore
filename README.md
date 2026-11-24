@@ -13,7 +13,8 @@ Status: in development; preview releases first. See the [specification](docs/SPE
 
 ## Install
 
-From the [releases](../../releases), signed by Architecture & Performance:
+From the [releases](../../releases) (assemblies, engine and install script signed by Architecture & Performance; the
+`.vsix` package itself is not signed yet):
 
 - **SSMS 22 / 21**: close SSMS, then open `FastRestore-<version>.vsix` (or run the `VSIXInstaller.exe` of SSMS, in
   `Common7\IDE`, with the file).
@@ -169,8 +170,8 @@ Tests outside SSMS, both need a desktop session:
 
 ## Releases
 
-`.github/workflows/release.yml` builds, signs (SSL.com eSigner, the certificate of Architecture & Performance) and
-publishes a GitHub release for each tag:
+`.github/workflows/release.yml` builds, signs our assemblies, engine and install script (SSL.com eSigner, the
+certificate of Architecture & Performance) and publishes a GitHub release for each tag:
 
 - `vX.Y.Z-rcN`: a preview release, from a commit of `main`;
 - `vX.Y.Z`: a release, from a commit of the `release` branch only (`main` is merged into it by pull request).

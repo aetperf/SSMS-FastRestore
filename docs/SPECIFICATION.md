@@ -396,7 +396,7 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 - **Injection SQL** : identifiants via `QUOTENAME`, valeurs paramétrées.
 - **Rien de destructif sur l'existant** : pas de `DROP` / `TRUNCATE` sur un objet que l'extension n'a pas créé.
 - **Aucun appel réseau** hors SQL Server et fichiers ; pas de télémétrie. Seule exception, opt-in : vérification de mise à jour sur GitHub Releases.
-- Chaîne de build : VSIX signée (§ 11.1), SBOM CycloneDX, provenance SLSA, CodeQL, Dependabot, versions épinglées.
+- Chaîne de build : assemblies signées, VSIX non signée (§ 11.1), SBOM CycloneDX, provenance SLSA, CodeQL, Dependabot, versions épinglées.
 - README et *À propos* : l'extension est sous **Apache-2.0** ; FastTransfer et les drivers ADBC sont des **composants commerciaux sous licence séparée**, non inclus.
 
 ---
@@ -405,7 +405,7 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 
 | Canal | Usage |
 |---|---|
-| GitHub Releases `aetperf/SSMS-FastRestore` | VSIX signée (SSMS 21/22) et zip signé (SSMS 20), notes de version, `SHA256SUMS` |
+| GitHub Releases `aetperf/SSMS-FastRestore` | VSIX (SSMS 21/22, assemblies signées, paquet non signé) et zip (SSMS 20, fichiers signés), notes de version, `SHA256SUMS` |
 | [SSMS Extension Gallery](https://erikej.github.io/SsmsExtensions/) | découvrabilité tant qu'il n'y a pas de marketplace officielle |
 | Flux Atom de galerie (Open VSIX Gallery ou flux arpe-io) | mises à jour automatiques via *Extensions › Gérer* de SSMS 21/22 |
 | Marketplace officielle SSMS | dès son ouverture |
@@ -427,7 +427,7 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 La version de la VSIX est `X.Y.Z.<numéro du run>` : elle croît à chaque run, une release s'installe donc par-dessus ses previews. Signature, avec les secrets d'organisation `SSL_ESIGNER_*` (SSL.com eSigner, certificat d'Architecture & Performance, comme FastTransfer) :
 
 1. nos assemblies (les deux générations), `FastRestore.Engine.exe` et `install-ssms20.ps1` : Authenticode par CodeSignTool (`sslcom/esigner-codesign`, `batch_sign`, un seul OTP), signatures vérifiées (organisation exacte) ; les assemblies tierces du moteur gardent leurs signatures ;
-2. la `.vsix` elle-même (signature OPC, que CodeSignTool ne fait pas) : eSigner CKA place le certificat dans le magasin Windows du runner, `OpenVsixSignTool` signe avec. Les deux outils viennent de la release v1.1.2 de `SSLcom/eSignerCKA`, vérifiés par SHA-256 ; le `manifest.json` de la VSIX ne contient pas d'empreintes de fichiers, les DLL signées y remplacent donc les originales sans la casser.
+2. la `.vsix` elle-même n'est **pas signée** (décision du 2026-11-24). Sa signature OPC passe par eSigner CKA + `OpenVsixSignTool`, qui font signer à eSigner une empreinte (celle du XML de signature, pas du fichier) que l'antivirus d'eSigner (*malware blocker*) n'a pas analysée : « hash needs to be scanned first before submitting for signing », puis « Bad Key » (runs `v0.1.0-rc1` et `rc2`). L'antivirus reste activé sur le certificat, qui signe aussi FastTransfer et FastBCP ; SSL.com recommande de le désactiver pour les `.msix`, pour la même raison. Les DLL signées remplacent les originales dans la `.vsix` (son `manifest.json` ne contient pas d'empreintes de fichiers) : le code chargé par SSMS est signé, seul le paquet ne l'est pas.
 
 Fichiers de la release : `FastRestore-<version>.vsix`, `FastRestore-ssms20-<version>.zip` (le dossier de l'extension, `install-ssms20.ps1` signé, qui prend le dossier voisin et débloque les fichiers téléchargés), `SHA256SUMS`. L'environnement GitHub `release` permet d'exiger une approbation avant chaque signature.
 
