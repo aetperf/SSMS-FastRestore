@@ -405,7 +405,7 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 
 | Canal | Usage |
 |---|---|
-| GitHub Releases `arpe-io/SSMS-FastRestore` | VSIX signées (une par version de SSMS), notes de version, SBOM |
+| GitHub Releases `aetperf/SSMS-FastRestore` | VSIX signée (SSMS 21/22) et zip signé (SSMS 20), notes de version, `SHA256SUMS` |
 | [SSMS Extension Gallery](https://erikej.github.io/SsmsExtensions/) | découvrabilité tant qu'il n'y a pas de marketplace officielle |
 | Flux Atom de galerie (Open VSIX Gallery ou flux arpe-io) | mises à jour automatiques via *Extensions › Gérer* de SSMS 21/22 |
 | Marketplace officielle SSMS | dès son ouverture |
@@ -417,7 +417,19 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 | [SignPath Foundation](https://signpath.org/) (programme open source) | gratuit | « SignPath Foundation » | build entièrement automatisé depuis le dépôt public, licence OSI, MFA obligatoire, mention « Free code signing provided by SignPath.io, certificate by SignPath Foundation ». Ses conditions excluent les composants propriétaires **dans le projet** : à confirmer avec SignPath qu'une simple dépendance d'exécution vers FastTransfer (non distribué) est acceptée. Support des VSIX à vérifier. |
 | Certificat d'ARPE (celui qui signe déjà FastTransfer, ou Azure Artifact Signing) | coût d'ARPE, faible | « ARPE » | cohérent avec la signature de FastTransfer vérifiée par l'extension ; aucune condition sur la nature du projet |
 
-**Décision : certificat d'ARPE**, d'où le dépôt sur l'organisation `aetperf`, qui porte les informations de signature. Les VSIX se signeront avec l'outil `sign` de Microsoft ([guide](https://devblogs.microsoft.com/visualstudio/sign-vsix-packages-with-sign-cli/)). **Signature reportée** : on commence par des builds locaux non signés (`scripts/build.ps1`, `scripts/install-local.ps1`).
+**Décision : certificat d'ARPE**, d'où le dépôt sur l'organisation `aetperf`, qui porte les informations de signature.
+
+**Releases** (`.github/workflows/release.yml`, 2026-11-24), déclenchées par un tag :
+
+- `vX.Y.Z-rcN` : *preview release* (pré-version GitHub), depuis un commit de `main` (ou de `release`) ;
+- `vX.Y.Z` : release définitive, **uniquement** depuis un commit de la branche `release` (le workflow le vérifie) ; `main` y est fusionnée par PR (la CI tourne aussi sur les PR vers `release`).
+
+La version de la VSIX est `X.Y.Z.<numéro du run>` : elle croît à chaque run, une release s'installe donc par-dessus ses previews. Signature, avec les secrets d'organisation `SSL_ESIGNER_*` (SSL.com eSigner, certificat d'Architecture & Performance, comme FastTransfer) :
+
+1. nos assemblies (les deux générations), `FastRestore.Engine.exe` et `install-ssms20.ps1` : Authenticode par CodeSignTool (`sslcom/esigner-codesign`, `batch_sign`, un seul OTP), signatures vérifiées (organisation exacte) ; les assemblies tierces du moteur gardent leurs signatures ;
+2. la `.vsix` elle-même (signature OPC, que CodeSignTool ne fait pas) : eSigner CKA place le certificat dans le magasin Windows du runner, `OpenVsixSignTool` signe avec. Les deux outils viennent de la release v1.1.2 de `SSLcom/eSignerCKA`, vérifiés par SHA-256 ; le `manifest.json` de la VSIX ne contient pas d'empreintes de fichiers, les DLL signées y remplacent donc les originales sans la casser.
+
+Fichiers de la release : `FastRestore-<version>.vsix`, `FastRestore-ssms20-<version>.zip` (le dossier de l'extension, `install-ssms20.ps1` signé, qui prend le dossier voisin et débloque les fichiers téléchargés), `SHA256SUMS`. L'environnement GitHub `release` permet d'exiger une approbation avant chaque signature.
 
 ---
 

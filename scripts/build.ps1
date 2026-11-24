@@ -10,7 +10,9 @@
 #>
 param(
     [ValidateSet('Debug', 'Release')] [string] $Configuration = 'Release',
-    [switch] $SkipTests
+    [switch] $SkipTests,
+    # Extra MSBuild properties, Name=Value (the release workflow sets the version this way).
+    [string[]] $MSBuildProperty = @()
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -23,11 +25,12 @@ if (-not $msbuild) { throw "MSBuild not found with vswhere." }
 
 # The VS MSBuild builds the VSIX (net472, VSSDK targets) and its project references; the .NET SDK builds and
 # runs the net10.0 tests, so neither depends on the other's version.
-& $msbuild (Join-Path $root 'src\FastRestore.Vsix\FastRestore.Vsix.csproj') -restore -m -nologo -v:minimal "-p:Configuration=$Configuration"
+$extra = $MSBuildProperty | ForEach-Object { "-p:$_" }
+& $msbuild (Join-Path $root 'src\FastRestore.Vsix\FastRestore.Vsix.csproj') -restore -m -nologo -v:minimal "-p:Configuration=$Configuration" @extra
 if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)." }
 
 # SSMS 20: the Visual Studio 2017 shell (SDK 15.9) loads only assemblies built against it; same sources.
-& $msbuild (Join-Path $root 'src\FastRestore.Vsix\FastRestore.Vsix.csproj') -restore -m -nologo -v:minimal "-p:Configuration=$Configuration" -p:SsmsTarget=20
+& $msbuild (Join-Path $root 'src\FastRestore.Vsix\FastRestore.Vsix.csproj') -restore -m -nologo -v:minimal "-p:Configuration=$Configuration" -p:SsmsTarget=20 @extra
 if ($LASTEXITCODE -ne 0) { throw "Build for SSMS 20 failed ($LASTEXITCODE)." }
 
 if (-not $SkipTests) {

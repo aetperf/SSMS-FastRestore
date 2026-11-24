@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Installs (or removes) the locally built, unsigned SSMS FastRestore into SSMS 20.
+  Installs (or removes) SSMS FastRestore into SSMS 20: from the zip of a release (this script and the FastRestore
+  folder next to it), or the local build.
 .DESCRIPTION
   SSMS 20 (Visual Studio 2017 isolated shell) has no VSIXInstaller for extensions: the extension is the folder
   Common7\IDE\Extensions\FastRestore, whose FastRestore.Vsix.pkgdef the shell finds at start-up. The script copies
@@ -12,7 +13,8 @@
   .\scripts\install-ssms20.ps1 -Uninstall
 #>
 param(
-    [string] $Source = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\ssms20\FastRestore'),
+    # Default: the FastRestore folder next to the script (the zip of a release), else the local build.
+    [string] $Source = $(if (Test-Path (Join-Path $PSScriptRoot 'FastRestore\FastRestore.Vsix.pkgdef')) { Join-Path $PSScriptRoot 'FastRestore' } else { Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\ssms20\FastRestore' }),
     [string] $Ssms = 'C:\Program Files (x86)\Microsoft SQL Server Management Studio 20',
     [switch] $Uninstall
 )
@@ -39,8 +41,10 @@ if ($running) { throw 'Close SSMS 20 before installing or removing the extension
 
 if (Test-Path $target) { Remove-Item $target -Recurse -Force }
 if (-not $Uninstall) {
-    if (-not (Test-Path (Join-Path $Source 'FastRestore.Vsix.pkgdef'))) { throw "Not built: $Source (run scripts\build.ps1 first)." }
+    if (-not (Test-Path (Join-Path $Source 'FastRestore.Vsix.pkgdef'))) { throw "No extension in $Source (unzip a release next to this script, or run scripts\build.ps1)." }
     Copy-Item $Source $target -Recurse
+    # Files of a downloaded zip carry the mark of the web: .NET would refuse to load them from there.
+    Get-ChildItem $target -Recurse -File | Unblock-File
 }
 
 # The shell rebuilds its pkgdef configuration when this file is newer than its cache.
