@@ -153,8 +153,12 @@ internal sealed class ObjectExplorerMenu
         {
             NodeConnection? connection = _ssms.GetConnection(selected);
             var options = (OptionsPage)_package.GetDialogPage(typeof(OptionsPage));
-            // Changed meanwhile in Tools > Options (SSMS 22 writes them without this page): read them again.
+            // Changed meanwhile in Tools > Options: read them again. SSMS 22 keeps them in its Unified Settings store,
+            // which this page's storage does not see.
             options.LoadSettingsFromStorage();
+#if !SSMS20
+            options.LoadFromUnifiedSettings(_package, _log);
+#endif
             var backend = new RestoreBackend(node, connection, options, _package, _log);
             System.Windows.Window window = node.Kind == NodeKind.Database
                 ? new DatabaseRestoreWindow(new DatabaseRestoreViewModel(backend, node))
