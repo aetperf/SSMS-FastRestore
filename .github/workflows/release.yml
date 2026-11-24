@@ -1,0 +1,228 @@
+name: Release
+
+# A GitHub release of the signed extension, from a tag:
+#   vX.Y.Z-rcN  preview release, from a commit of main (or of release);
+#   vX.Y.Z      release, from a commit of the release branch only.
+# Assets: FastRestore-<version>.vsix (SSMS 21/22), FastRestore-ssms20-<version>.zip (the SSMS 20 extension folder and
+# its install script), SHA256SUMS.
+# Signing, with the organization's SSL_ESIGNER_* secrets (SSL.com eSigner, certificate of Architecture & Performance):
+# the assemblies, the engine and the SSMS 20 install script, Authenticode by CodeSignTool (sslcom/esigner-codesign, one
+# OTP for the batch, pre-signing malware scan), as in the FastTransfer release pipeline; the signed files go into the
+# .vsix and the SSMS 20 zip.
+# The .vsix package itself is NOT signed: its OPC signature needs eSigner CKA + OpenVsixSignTool, which sign a hash
+# that eSigner's malware blocker has not scanned ("hash needs to be scanned first", then "Bad Key"), and the blocker
+# stays on for the certificate (FastTransfer, FastBCP...).
+# The VSIX version is X.Y.Z.<run number>: it grows with each run, so a release installs over its previews.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    # Add required reviewers to this environment (Settings > Environments) to approve each release before it signs.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      PUBLISHER: Architecture & Performance
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Version, and the branch of the tag
+        id: version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+)\.(\d+)\.(\d+)(-rc(\d+))?$') { throw "Tag ${tag}: expected vX.Y.Z (release) or vX.Y.Z-rcN (preview)." }
+          $base = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
+          $preview = [bool]$Matches[4]
+          $allowed = if ($preview) { @('main', 'release') } else { @('release') }
+          $on = @()
+          foreach ($branch in $allowed) {
+            git rev-parse --verify --quiet "refs/remotes/origin/$branch" | Out-Null
+            if ($LASTEXITCODE -ne 0) { continue }
+            git merge-base --is-ancestor $env:GITHUB_SHA "refs/remotes/origin/$branch"
+            if ($LASTEXITCODE -eq 0) { $on += $branch }
+          }
+          $global:LASTEXITCODE = 0
+          if ($on.Count -eq 0) { throw "$tag is not on $($allowed -join ' or '): a release comes from the release branch, a preview (-rcN) from main." }
+          $name = $tag.Substring(1)
+          "base=$base" >> $env:GITHUB_OUTPUT
+          "version=$base.$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_OUTPUT
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "preview=$($preview.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          Write-Host "$tag on $($on -join ', '): version $base.$env:GITHUB_RUN_NUMBER, preview $preview"
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Stamp the version
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          function Update-Text([string] $Path, [string] $Pattern, [string] $Replacement) {
+            $text = [IO.File]::ReadAllText($Path)
+            $new = [regex]::Replace($text, $Pattern, $Replacement)
+            if ($new -eq $text) { throw "No version to stamp in $Path ($Pattern)." }
+            [IO.File]::WriteAllText($Path, $new, [Text.UTF8Encoding]::new($false))
+          }
+          Update-Text src/FastRestore.Vsix/source.extension.vsixmanifest '(<Identity [^>]*Version=")[^"]+(")' "`${1}$env:VERSION`${2}"
+          Update-Text src/FastRestore.Vsix/ssms20.extension.vsixmanifest '<Version>[^<]+</Version>' "<Version>$env:VERSION</Version>"
+          Update-Text src/FastRestore.Vsix/FastRestorePackage.cs '(InstalledProductRegistration\([^)]*,\s*")[^"]+("\))' "`${1}$env:VERSION`${2}"
+
+      - name: Build and test
+        shell: pwsh
+        run: >
+          ./scripts/build.ps1 -Configuration Release -MSBuildProperty
+          "Version=${{ steps.version.outputs.base }}",
+          "FileVersion=${{ steps.version.outputs.version }}",
+          "InformationalVersion=${{ steps.version.outputs.name }}"
+
+      # Our own files only (the third-party assemblies of the engine keep their own signatures), under unique names:
+      # the SSMS 20 build has its own FastRestore.Vsix.dll and FastRestore.UI.dll.
+      - name: Files to sign
+        shell: pwsh
+        run: |
+          $vsix = 'src/FastRestore.Vsix/bin/Release/net472'
+          $ssms20 = 'artifacts/ssms20/FastRestore'
+          $files = [ordered]@{
+            'FastRestore.Vsix.dll'        = "$vsix/FastRestore.Vsix.dll"
+            'FastRestore.UI.dll'          = "$vsix/FastRestore.UI.dll"
+            'FastRestore.Core.dll'        = "$vsix/FastRestore.Core.dll"
+            'FastRestore.Engine.exe'      = "$ssms20/Engine/FastRestore.Engine.exe"
+            'FastRestore.Vsix.ssms20.dll' = "$ssms20/FastRestore.Vsix.dll"
+            'FastRestore.UI.ssms20.dll'   = "$ssms20/FastRestore.UI.dll"
+            'install-ssms20.ps1'          = 'scripts/install-ssms20.ps1'
+          }
+          # The same Core and engine in both builds: signed once.
+          foreach ($pair in @(@("$vsix/FastRestore.Core.dll", "$ssms20/FastRestore.Core.dll"), @("$vsix/FastRestore.Core.dll", "$ssms20/Engine/FastRestore.Core.dll"))) {
+            if ((Get-FileHash $pair[0]).Hash -ne (Get-FileHash $pair[1]).Hash) { throw "$($pair[1]) differs from $($pair[0])." }
+          }
+          New-Item -ItemType Directory -Force sign/in, sign/out | Out-Null
+          foreach ($name in $files.Keys) { Copy-Item $files[$name] "sign/in/$name" }
+          Get-ChildItem sign/in | Format-Table Name, Length
+
+      - name: Sign the assemblies, the engine and the install script (SSL.com CodeSignTool)
+        uses: sslcom/esigner-codesign@cf5f6c1d38ad10f47e3ed9aca873f429b1a8d85b # v1.3.2
+        with:
+          command: batch_sign
+          username: ${{ secrets.SSL_ESIGNER_ES_USERNAME }}
+          password: ${{ secrets.SSL_ESIGNER_ES_PASSWORD }}
+          credential_id: ${{ secrets.SSL_ESIGNER_CREDENTIAL_ID }}
+          totp_secret: ${{ secrets.SSL_ESIGNER_TOTP }}
+          dir_path: ${{ github.workspace }}\sign\in
+          output_path: ${{ github.workspace }}\sign\out
+          malware_block: true
+          override: false
+          environment_name: PROD
+          clean_logs: true
+          jvm_max_memory: 1024M
+          signing_method: v1
+
+      - name: Check the signatures, put the signed files back
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem sign/in) {
+            $signed = Join-Path 'sign/out' $file.Name
+            if (-not (Test-Path $signed)) { throw "$($file.Name) was not signed." }
+            $signature = Get-AuthenticodeSignature $signed
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch "O=$([regex]::Escape($env:PUBLISHER))(,|$)") {
+              throw "$($file.Name): signature $($signature.Status), $($signature.SignerCertificate.Subject)"
+            }
+            Write-Host "$($file.Name): signed by $($signature.SignerCertificate.Subject)"
+          }
+
+          # SSMS 20: the extension folder.
+          $ssms20 = 'artifacts/ssms20/FastRestore'
+          Copy-Item sign/out/FastRestore.Vsix.ssms20.dll "$ssms20/FastRestore.Vsix.dll" -Force
+          Copy-Item sign/out/FastRestore.UI.ssms20.dll "$ssms20/FastRestore.UI.dll" -Force
+          Copy-Item sign/out/FastRestore.Core.dll "$ssms20/FastRestore.Core.dll" -Force
+          Copy-Item sign/out/FastRestore.Core.dll "$ssms20/Engine/FastRestore.Core.dll" -Force
+          Copy-Item sign/out/FastRestore.Engine.exe "$ssms20/Engine/FastRestore.Engine.exe" -Force
+
+          # SSMS 21/22: the same files inside the .vsix (its manifest.json holds no file hashes).
+          Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+          $entries = [ordered]@{
+            'FastRestore.Vsix.dll'          = 'sign/out/FastRestore.Vsix.dll'
+            'FastRestore.UI.dll'            = 'sign/out/FastRestore.UI.dll'
+            'FastRestore.Core.dll'          = 'sign/out/FastRestore.Core.dll'
+            'Engine/FastRestore.Core.dll'   = 'sign/out/FastRestore.Core.dll'
+            'Engine/FastRestore.Engine.exe' = 'sign/out/FastRestore.Engine.exe'
+          }
+          $zip = [IO.Compression.ZipFile]::Open((Resolve-Path artifacts/FastRestore.Vsix.vsix), 'Update')
+          try {
+            foreach ($name in $entries.Keys) {
+              $old = $zip.GetEntry($name)
+              if (-not $old) { throw "No $name in the VSIX." }
+              $old.Delete()
+              [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Resolve-Path $entries[$name]), $name, 'Optimal') | Out-Null
+            }
+          }
+          finally {
+            $zip.Dispose()
+          }
+
+      - name: Assets
+        shell: pwsh
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          New-Item -ItemType Directory -Force release, release/ssms20 | Out-Null
+          Copy-Item artifacts/FastRestore.Vsix.vsix "release/FastRestore-$env:NAME.vsix"
+          Copy-Item artifacts/ssms20/FastRestore release/ssms20/FastRestore -Recurse
+          Copy-Item sign/out/install-ssms20.ps1 release/ssms20/install-ssms20.ps1
+          Copy-Item LICENSE release/ssms20/LICENSE
+          Compress-Archive release/ssms20/* "release/FastRestore-ssms20-$env:NAME.zip"
+          Remove-Item release/ssms20 -Recurse
+          Push-Location release
+          Get-ChildItem -File | ForEach-Object { "$((Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content SHA256SUMS -Encoding ascii
+          Pop-Location
+          Get-ChildItem release | Format-Table Name, Length
+
+      - name: GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.version.outputs.name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIEW: ${{ steps.version.outputs.preview }}
+        run: |
+          $notes = @"
+          SSMS FastRestore $env:NAME (VSIX version $env:VERSION)$(if ($env:PREVIEW -eq 'true') { ', preview release' }).
+
+          Restores tables from SQL Server full and differential backups, from the Object Explorer of SSMS, with FastTransfer
+          (commercial, licensed separately, not included: FastTransfer 1.1.0 or later, signed by Architecture & Performance).
+          The extension's assemblies, engine and install script are signed by Architecture & Performance. The ``.vsix``
+          package itself is not signed yet: the VSIX Installer shows no digital signature for it.
+
+          **SSMS 22 / 21**: close SSMS, then open ``FastRestore-$env:NAME.vsix`` (or run the ``VSIXInstaller.exe`` of SSMS,
+          in ``Common7\IDE``, with the file).
+
+          **SSMS 20**: close SSMS 20, unzip ``FastRestore-ssms20-$env:NAME.zip`` and run ``.\install-ssms20.ps1`` in it
+          (administrator rights, asked through UAC). ``-Uninstall`` removes it.
+
+          Then set FastTransfer.exe and its licence in Tools > Options > FastRestore. See the
+          [README](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md).
+
+          ``SHA256SUMS`` holds the SHA-256 of the assets.
+          "@
+          $notes = ($notes -split "`n" | ForEach-Object { $_ -replace '^          ', '' }) -join "`n"
+          Set-Content release-notes.md $notes -Encoding utf8
+          $arguments = @('release', 'create', $env:GITHUB_REF_NAME, '--verify-tag', '--title', "SSMS FastRestore $env:NAME", '--notes-file', 'release-notes.md')
+          if ($env:PREVIEW -eq 'true') { $arguments += '--prerelease' }
+          $arguments += Get-ChildItem release -File | ForEach-Object FullName
+          gh @arguments
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)." }

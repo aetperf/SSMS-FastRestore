@@ -91,12 +91,6 @@ WHERE o.parent_object_id = 0;";
         var unsupported = table.Columns.Where(c => !(c.Computed && !c.Persisted) && SqlTypes.TargetType(c.Type) is null).Select(c => $"{c.Name} ({c.Type})").ToList();
         return unsupported.Count == 0 ? null : "Column types not supported: " + string.Join(", ", unsupported);
     }
-
-    /// <summary>
-    /// <c>--degree</c> for each FastTransfer when <paramref name="parallelTables"/> run together: <c>-N</c> is cores / N,
-    /// so the tables share the cores instead of each taking half of them.
-    /// </summary>
-    public static int Degree(int parallelTables) => parallelTables <= 1 ? -2 : -Math.Min(parallelTables * 2, 64);
 }
 
 public static class Sizes

@@ -9,8 +9,20 @@ ADBC driver, with no SQL Server instance in between to restore into. FastTransfe
 **commercial components, licensed separately and not included**. The extension itself is open source under the
 Apache-2.0 licence. Get a FastTransfer trial: https://arpe.io/get-trial?product=FastTransfer
 
-Status: in development, not released yet (unsigned local builds). See the [specification](docs/SPECIFICATION.md)
-(in French).
+Status: in development; preview releases first. See the [specification](docs/SPECIFICATION.md) (in French).
+
+## Install
+
+From the [releases](../../releases) (assemblies, engine and install script signed by Architecture & Performance; the
+`.vsix` package itself is not signed yet):
+
+- **SSMS 22 / 21**: close SSMS, then open `FastRestore-<version>.vsix` (or run the `VSIXInstaller.exe` of SSMS, in
+  `Common7\IDE`, with the file).
+- **SSMS 20**: close SSMS 20, unzip `FastRestore-ssms20-<version>.zip` and run `.\install-ssms20.ps1` in it
+  (administrator rights, asked through UAC); `-Uninstall` removes it.
+
+Then set FastTransfer.exe and its licence in **Tools › Options › FastRestore** (see [Configuration](#configuration)).
+`SHA256SUMS` holds the SHA-256 of the files of each release.
 
 ## Two ways to restore
 
@@ -155,6 +167,14 @@ Tests outside SSMS, both need a desktop session:
   tables on a test instance through the extension's backend.
 - `.\scripts\ui-demo.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` records the two videos and
   the screenshots of this page on `tpch_100` (the windows stay on top for about two minutes).
+
+## Releases
+
+`.github/workflows/release.yml` builds, signs our assemblies, engine and install script (SSL.com eSigner, the
+certificate of Architecture & Performance) and publishes a GitHub release for each tag:
+
+- `vX.Y.Z-rcN`: a preview release, from a commit of `main`;
+- `vX.Y.Z`: a release, from a commit of the `release` branch only (`main` is merged into it by pull request).
 
 ## Licence
 

@@ -43,4 +43,33 @@ internal static class UnifiedSettings
             return false;
         }
     }
+
+#if !SSMS20
+    /// <summary>
+    /// The reader of the settings' effective values. Tools › Options of SSMS 22 keeps them in its own store
+    /// (settings.json); the migration of FastRestore.registration.json only copies the legacy values in, once: a value
+    /// set there never reaches the DialogPage. The service id is internal, the manager it returns is public.
+    /// </summary>
+    /// <returns>Null when this shell has no Unified Settings or the service cannot be reached.</returns>
+    public static Microsoft.VisualStudio.Utilities.UnifiedSettings.ISettingsReader? Reader(IServiceProvider services, OutputLog log)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        try
+        {
+            Assembly interop = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == InteropAssembly)
+                               ?? Assembly.Load(InteropAssembly);
+            Type? serviceType = interop.GetType(Namespace + "SVsUnifiedSettingsManager");
+            if (serviceType is not null && services.GetService(serviceType) is Microsoft.VisualStudio.Utilities.UnifiedSettings.ISettingsManager manager)
+                return manager.GetReader();
+
+            log.Write("Unified Settings manager not available: the FastRestore options are read from the Settings Manager.");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            log.Write("Unified Settings manager: " + ex.Message);
+            return null;
+        }
+    }
+#endif
 }

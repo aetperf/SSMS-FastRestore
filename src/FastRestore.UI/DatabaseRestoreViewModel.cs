@@ -792,7 +792,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
                 TargetTable = target.TargetName,
                 LicensePath = _backend.FastTransfer!.LicensePath!,
                 ExpectedRows = table.Rows,
-                Degree = RestoreTargets.Degree(parallel),
+                // The degree of the row: 1 (method None) below 500 MB of data by default, -4 up to 10 GB, -3 above.
+                Degree = target.Degree,
                 BulkBatchSize = target.BatchSize,
             };
             int exitCode = await _backend.RunFastTransferAsync(FastTransferCommand.Arguments(request), run.LogFile, run.Append, ct);

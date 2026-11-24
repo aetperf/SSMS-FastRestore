@@ -120,7 +120,7 @@ Livré (J3, 2026-11-22), sur le modèle de la maquette fournie, en thème clair 
    - **Grille** des tables du backup (`arpemsbackup.table_stats`, driver 0.4.0) : case à cocher (en-tête : un clic coche toutes les tables visibles, un autre les décoche), schéma, table (⚠ et raison si non restaurable : colonne `json` / `vector(n, float16)`, type non supporté), lignes, réservé, données, index, inutilisé, création, modification ; tri sur chaque colonne.
    - **Détail** de la table sélectionnée : colonnes, type, nullabilité, identity, définition des colonnes calculées (lue dans le backup).
 4. **Nommage**, en tableau : suffixe commun (`_restore_{yyyyMMdd}`), **tables en parallèle** (défaut 4, de 1 à 16), une ligne par table cochée avec le nom cible et son état : *libre*, *existe (créée par FastRestore)*, *existe (pas par FastRestore)*. Case **Overwrite** par ligne et en en-tête (tout cocher / tout décocher). **Seule une table créée par FastRestore** (propriété étendue `FastRestore.Source`) peut être écrasée : elle est supprimée puis recréée. Une table utilisateur de même nom bloque : changer le suffixe.
-5. **Exécution** : une **barre de progression par table** (indéterminée pendant le transfert, verte terminée, rouge en échec), une barre globale, **Log** qui ouvre et ferme le journal de la table (ouvert d'office en cas d'échec), *Cancel all*. Les tables passent N par N (`SemaphoreSlim`) ; chaque FastTransfer reçoit `--degree -2N` pour partager les cœurs.
+5. **Exécution** : une **barre de progression par table** (indéterminée pendant le transfert, verte terminée, rouge en échec), une barre globale, **Log** qui ouvre et ferme le journal de la table (ouvert d'office en cas d'échec), *Cancel all*. Les tables passent N par N (`SemaphoreSlim`). **Degré de parallélisme par table** (colonne *Degree* de la grille de nommage, modifiable) : par défaut selon la taille des données de la table dans le backup, `1` (un seul flux, `--method None`, sans `--degree`) sous 500 Mo, `-4` (le quart des cœurs, `--method Physical`) jusqu'à 10 Go, `-3` (le tiers) au-delà ; `-4` sans statistiques. Valeurs admises : `1`, `-1` à `-64` (cœurs / N), `2` à `256` (N flux) ; une autre bloque la ligne.
 
 **Cible** (les deux assistants, 2026-11-22) : par défaut l'instance et la base de la source, et le schéma de chaque table source. Sélecteur commun : instance (une autre se rejoint en authentification Windows, *Connect* liste ses bases), base (bases en ligne, accessibles, en écriture, hors bases système) ; **schéma par défaut** (« keep the source schema » ou un schéma de la base cible pour toutes les tables) et **schéma par table** dans la grille (liste des schémas de la base cible). Un schéma absent de la base cible bloque la ligne. Le suffixe peut être vide quand la cible est une autre base **ou un autre schéma** : seule la table source elle-même (même base, même schéma, même nom) est refusée, ligne par ligne (« Source table itself »), même si elle a été droppée depuis le backup. **Écrasement** : avant de lancer, une fenêtre liste les tables qui seront supprimées puis recréées, avec un bouton rouge *Overwrite N tables* ; *Cancel* est le bouton par défaut (Entrée, Échap). Le DDL et les contrôles de noms s'exécutent sur la cible ; FastTransfer reçoit `--targetserver` / `--targetdatabase` / `--targetschema` de la cible.
 
@@ -396,7 +396,7 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 - **Injection SQL** : identifiants via `QUOTENAME`, valeurs paramétrées.
 - **Rien de destructif sur l'existant** : pas de `DROP` / `TRUNCATE` sur un objet que l'extension n'a pas créé.
 - **Aucun appel réseau** hors SQL Server et fichiers ; pas de télémétrie. Seule exception, opt-in : vérification de mise à jour sur GitHub Releases.
-- Chaîne de build : VSIX signée (§ 11.1), SBOM CycloneDX, provenance SLSA, CodeQL, Dependabot, versions épinglées.
+- Chaîne de build : assemblies signées, VSIX non signée (§ 11.1), SBOM CycloneDX, provenance SLSA, CodeQL, Dependabot, versions épinglées.
 - README et *À propos* : l'extension est sous **Apache-2.0** ; FastTransfer et les drivers ADBC sont des **composants commerciaux sous licence séparée**, non inclus.
 
 ---
@@ -405,7 +405,7 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 
 | Canal | Usage |
 |---|---|
-| GitHub Releases `arpe-io/SSMS-FastRestore` | VSIX signées (une par version de SSMS), notes de version, SBOM |
+| GitHub Releases `aetperf/SSMS-FastRestore` | VSIX (SSMS 21/22, assemblies signées, paquet non signé) et zip (SSMS 20, fichiers signés), notes de version, `SHA256SUMS` |
 | [SSMS Extension Gallery](https://erikej.github.io/SsmsExtensions/) | découvrabilité tant qu'il n'y a pas de marketplace officielle |
 | Flux Atom de galerie (Open VSIX Gallery ou flux arpe-io) | mises à jour automatiques via *Extensions › Gérer* de SSMS 21/22 |
 | Marketplace officielle SSMS | dès son ouverture |
@@ -417,7 +417,19 @@ Instance du nœud Object Explorer, avec sa connexion (Windows ou SQL).
 | [SignPath Foundation](https://signpath.org/) (programme open source) | gratuit | « SignPath Foundation » | build entièrement automatisé depuis le dépôt public, licence OSI, MFA obligatoire, mention « Free code signing provided by SignPath.io, certificate by SignPath Foundation ». Ses conditions excluent les composants propriétaires **dans le projet** : à confirmer avec SignPath qu'une simple dépendance d'exécution vers FastTransfer (non distribué) est acceptée. Support des VSIX à vérifier. |
 | Certificat d'ARPE (celui qui signe déjà FastTransfer, ou Azure Artifact Signing) | coût d'ARPE, faible | « ARPE » | cohérent avec la signature de FastTransfer vérifiée par l'extension ; aucune condition sur la nature du projet |
 
-**Décision : certificat d'ARPE**, d'où le dépôt sur l'organisation `aetperf`, qui porte les informations de signature. Les VSIX se signeront avec l'outil `sign` de Microsoft ([guide](https://devblogs.microsoft.com/visualstudio/sign-vsix-packages-with-sign-cli/)). **Signature reportée** : on commence par des builds locaux non signés (`scripts/build.ps1`, `scripts/install-local.ps1`).
+**Décision : certificat d'ARPE**, d'où le dépôt sur l'organisation `aetperf`, qui porte les informations de signature.
+
+**Releases** (`.github/workflows/release.yml`, 2026-11-24), déclenchées par un tag :
+
+- `vX.Y.Z-rcN` : *preview release* (pré-version GitHub), depuis un commit de `main` (ou de `release`) ;
+- `vX.Y.Z` : release définitive, **uniquement** depuis un commit de la branche `release` (le workflow le vérifie) ; `main` y est fusionnée par PR (la CI tourne aussi sur les PR vers `release`).
+
+La version de la VSIX est `X.Y.Z.<numéro du run>` : elle croît à chaque run, une release s'installe donc par-dessus ses previews. Signature, avec les secrets d'organisation `SSL_ESIGNER_*` (SSL.com eSigner, certificat d'Architecture & Performance, comme FastTransfer) :
+
+1. nos assemblies (les deux générations), `FastRestore.Engine.exe` et `install-ssms20.ps1` : Authenticode par CodeSignTool (`sslcom/esigner-codesign`, `batch_sign`, un seul OTP), signatures vérifiées (organisation exacte) ; les assemblies tierces du moteur gardent leurs signatures ;
+2. la `.vsix` elle-même n'est **pas signée** (décision du 2026-11-24). Sa signature OPC passe par eSigner CKA + `OpenVsixSignTool`, qui font signer à eSigner une empreinte (celle du XML de signature, pas du fichier) que l'antivirus d'eSigner (*malware blocker*) n'a pas analysée : « hash needs to be scanned first before submitting for signing », puis « Bad Key » (runs `v0.1.0-rc1` et `rc2`). L'antivirus reste activé sur le certificat, qui signe aussi FastTransfer et FastBCP ; SSL.com recommande de le désactiver pour les `.msix`, pour la même raison. Les DLL signées remplacent les originales dans la `.vsix` (son `manifest.json` ne contient pas d'empreintes de fichiers) : le code chargé par SSMS est signé, seul le paquet ne l'est pas.
+
+Fichiers de la release : `FastRestore-<version>.vsix`, `FastRestore-ssms20-<version>.zip` (le dossier de l'extension, `install-ssms20.ps1` signé, qui prend le dossier voisin et débloque les fichiers téléchargés), `SHA256SUMS`. L'environnement GitHub `release` permet d'exiger une approbation avant chaque signature.
 
 ---
 

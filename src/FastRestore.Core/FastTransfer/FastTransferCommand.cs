@@ -28,10 +28,14 @@ public sealed class FastTransferRequest
     /// <summary>FastTransfer's --runid: FR- and 8 hex digits, new for each request; it also names the log file.</summary>
     public string RunId { get; set; } = FastTransferCommand.NewRunId();
 
-    /// <summary>Rows from which the load runs in parallel (method Physical).</summary>
+    /// <summary>The rows of the table: without <see cref="Degree"/>, from <see cref="FastTransferCommand.ParallelThreshold"/> rows the load runs in parallel (method Physical, degree -2).</summary>
     public long? ExpectedRows { get; set; }
 
-    public int Degree { get; set; } = -2;
+    /// <summary>
+    /// <c>--degree</c> chosen for the table (<see cref="ParallelDegree"/>): 1 runs one stream (method None); another value
+    /// runs in parallel (method Physical). Null: from <see cref="ExpectedRows"/>.
+    /// </summary>
+    public int? Degree { get; set; }
 
     /// <summary>Rows per INSERT BULK sub-batch of the target driver; null (or the default) keeps the driver's 1,000,000.</summary>
     public int? BulkBatchSize { get; set; }
@@ -54,7 +58,8 @@ public static class FastTransferCommand
         if (files.Any(f => string.IsNullOrEmpty(f) || f.IndexOf(';') >= 0))
             throw new ArgumentException("A backup file name contains ';', which FastTransfer uses as a separator.", nameof(request));
 
-        bool parallel = request.ExpectedRows is long rows && rows >= ParallelThreshold;
+        int degree = request.Degree ?? (request.ExpectedRows is long rows && rows >= ParallelThreshold ? -2 : 1);
+        bool parallel = degree != 1;
         var arguments = new List<string>
         {
             "--sourceconnectiontype", "backup_mssql",
@@ -90,7 +95,7 @@ public static class FastTransferCommand
             "--mapmethod", "Name",
             "--method", parallel ? "Physical" : "None",
         });
-        if (parallel) arguments.AddRange(new[] { "--degree", request.Degree.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+        if (parallel) arguments.AddRange(new[] { "--degree", ParallelDegree.Format(degree) });
         arguments.AddRange(new[]
         {
             "--runid", request.RunId,
