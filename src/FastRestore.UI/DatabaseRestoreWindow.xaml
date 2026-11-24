@@ -335,6 +335,15 @@
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
+            <!-- FastTransfer's degree of parallelism for the table: by default from the size of its data. -->
+            <DataGridTemplateColumn Header="Degree" Width="70" SortMemberPath="Degree" HeaderStyle="{StaticResource FR.RightHeader}">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate>
+                  <TextBox Text="{Binding DegreeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextAlignment="Right" Margin="0,1" Padding="2,1"
+                           Style="{StaticResource FR.TextBox}" ToolTip="{Binding DegreeTip, Mode=OneWay}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
             <DataGridTextColumn Header="Restored table" Binding="{Binding TargetName, Mode=OneWay}" Width="3*" ElementStyle="{StaticResource FR.TextCell}" />
             <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="4*">
               <!-- A long status is cut: the whole of it in a tooltip. -->

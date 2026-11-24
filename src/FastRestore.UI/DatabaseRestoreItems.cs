@@ -46,6 +46,9 @@ public sealed class TableItem : ObservableObject
 
     public string Data => _statsMissing ? string.Empty : Sizes.Pages(Table.DataPages);
 
+    /// <summary>The size of the data in the backup; null without statistics.</summary>
+    public long? DataBytes => _statsMissing ? null : Table.DataPages * 8192;
+
     public string Index => _statsMissing ? string.Empty : Sizes.Pages(Table.IndexPages);
 
     public string Unused => _statsMissing ? string.Empty : Sizes.Pages(Table.UnusedPages);
@@ -114,6 +117,7 @@ public sealed class TargetItem : ObservableObject
     private string _compression = TableStorage.CompressionChoices[0];
     private string? _compressionNote;
     private string _batchSizeText = BulkBatch.Format(BulkBatch.Default);
+    private string _degreeText;
     private TargetState _state;
     private bool _overwrite;
 
@@ -124,7 +128,36 @@ public sealed class TargetItem : ObservableObject
         _schemaChanged = schemaChanged;
         _targetSchema = table.Schema;
         ColumnstoreProblem = TableStorage.ColumnstoreProblem(RestoreTargets.ColumnsOf(table.Table));
+        _degreeText = ParallelDegree.Format(ParallelDegree.Default(table.DataBytes));
     }
+
+    /// <summary>FastTransfer's --degree for this table, as typed; by default from the size of its data (ParallelDegree).</summary>
+    public string DegreeText
+    {
+        get => _degreeText;
+        set
+        {
+            if (value is null || !Set(ref _degreeText, value)) return;
+            Raise(nameof(DegreeTip));
+            RaiseStatus();
+            _changed();
+        }
+    }
+
+    public int? Degree => ParallelDegree.Parse(DegreeText, out _);
+
+    public string? DegreeProblem
+    {
+        get
+        {
+            ParallelDegree.Parse(DegreeText, out string? problem);
+            return problem;
+        }
+    }
+
+    public string DegreeTip =>
+        (Degree is int degree ? "Degree " + ParallelDegree.Describe(degree) + ". " : string.Empty) +
+        "1: one stream (method None); -N: the cores / N; N: N streams (method Physical). By default 1 below 500 MB of data, -4 up to 10 GB, -3 above.";
 
     /// <summary>Why the table cannot be a clustered columnstore (column types); null when it can.</summary>
     public string? ColumnstoreProblem { get; }
@@ -251,6 +284,7 @@ public sealed class TargetItem : ObservableObject
         get
         {
             if (BatchSizeProblem is string problem) return "✖ " + problem;
+            if (DegreeProblem is string degreeProblem) return "✖ " + degreeProblem;
             string text = StateText + (CompressionNote is null ? string.Empty : "  ⚠ " + CompressionNote);
             if (CompressionValue == TableCompression.Columnstore && BatchSize is int rows && rows < BulkBatch.ColumnstoreCompressedMinimum)
                 text += $"  ⚠ Below {BulkBatch.Format(BulkBatch.ColumnstoreCompressedMinimum)} rows per batch the rows go to the delta store.";
@@ -283,7 +317,7 @@ public sealed class TargetItem : ObservableObject
         }
     }
 
-    public bool IsReady => BatchSizeProblem is null && (State == TargetState.Free || (State == TargetState.ExistsFromFastRestore && Overwrite));
+    public bool IsReady => BatchSizeProblem is null && DegreeProblem is null && (State == TargetState.Free || (State == TargetState.ExistsFromFastRestore && Overwrite));
 }
 
 public enum RunState
