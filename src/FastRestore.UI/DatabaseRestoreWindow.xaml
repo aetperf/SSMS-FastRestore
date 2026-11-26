@@ -18,6 +18,7 @@
       </ResourceDictionary.MergedDictionaries>
       <local:StepVisibilityConverter x:Key="StepVisible" />
       <local:VisibleWhenConverter x:Key="VisibleWhen" />
+      <local:FractionConverter x:Key="Fraction" />
       <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource FR.Muted}">
         <Setter Property="FontSize" Value="11" />
       </Style>
@@ -76,7 +77,7 @@
                                 Visibility="{Binding DataContext.Step, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource StepVisible}, ConverterParameter=RestorePoint}" />
 
       <!-- Tables of the backup -->
-      <Grid Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Tables}">
+      <Grid x:Name="TablesStep" Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Tables}">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
@@ -117,7 +118,8 @@
                 <StackPanel><TextBlock Text="Copy-only" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupCopyOnly}" Style="{StaticResource Value}" /></StackPanel>
               </UniformGrid>
             </StackPanel>
-            <!-- The backup files and the database files: folded at each opening, ☰ unfolds them. -->
+            <!-- The backup files and the database files: folded at each opening, ☰ unfolds them. At most 30 % of the step's
+                 height, with a scroll bar beyond (a backup striped over 16 files, many .ndf files): the tables keep their room. -->
             <DockPanel Grid.Column="1" VerticalAlignment="Top">
               <ToggleButton x:Name="FilesToggle" DockPanel.Dock="Top" HorizontalAlignment="Right" Style="{StaticResource FR.Toggle}"
                             IsChecked="{Binding ShowFiles, Mode=TwoWay}" Padding="8,4" Margin="12,0,0,0"
@@ -126,6 +128,8 @@
               </ToggleButton>
             <Border Style="{StaticResource FR.Card}" Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" Padding="10,8"
                     Width="400" Margin="12,6,0,0" Visibility="{Binding ShowFiles, Converter={StaticResource VisibleWhen}}">
+              <ScrollViewer x:Name="FilesScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                            MaxHeight="{Binding ActualHeight, ElementName=TablesStep, Converter={StaticResource Fraction}, ConverterParameter=0.3}">
               <StackPanel>
                 <TextBlock Text="Backup files" FontWeight="SemiBold" Margin="0,0,0,6" />
                 <ItemsControl ItemsSource="{Binding BackupFiles}" Margin="0,0,0,8">
@@ -167,6 +171,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
+              </ScrollViewer>
             </Border>
             </DockPanel>
           </Grid>
