@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -12,11 +13,13 @@ namespace FastRestore.UI.Smoke;
 /// expanded by double-clicks, a right-click on dbo.supplier, the pointer on "FastRestore Table from Backups...". Real
 /// mouse input (do not touch the mouse meanwhile). The menu is then closed and the same wizard opens where SSMS opens
 /// it (centered on its main window), run by this harness: its FastTransfer output carries no personal data, which the
-/// wizard in SSMS would show (licence holder, Windows profile path).
+/// wizard in SSMS would show (licence holder, Windows profile path). The database video starts the same way, with a
+/// right-click on tpch_100 and a zoom on the context menu.
 /// </summary>
 internal static partial class Program
 {
     private const string MenuText = "FastRestore Table from Backups...";
+    private const string DatabaseMenuText = "FastRestore Tables from Backups...";
 
     /// <summary>The SSMS window, its Object Explorer and where the wizard opens; null when SSMS 22 is not running.</summary>
     private sealed class SsmsScene
@@ -38,6 +41,8 @@ internal static partial class Program
             new PropertyCondition(AutomationElement.NameProperty, "Object Explorer"), new PropertyCondition(AutomationElement.ClassNameProperty, "GenericPane")));
         AutomationElement? tree = pane is null ? null : TreeWalker.RawViewWalker.GetFirstChild(pane);
         if (presenter is null || tree is null || tree.Current.NativeWindowHandle == 0) return null;
+        _ssmsMain = ssms.MainWindowHandle;
+        _ssmsProcess = ssms.Id;
         return new SsmsScene
         {
             Main = ssms.MainWindowHandle,
@@ -50,9 +55,11 @@ internal static partial class Program
     /// <summary>
     /// Scrolls Object Explorer to tpch_100 (the server node, which names the Windows user, out of view), starts
     /// recording, expands tpch_100 and Tables, right-clicks the table and points at the FastRestore entry.
+    /// With <paramref name="onDatabase"/>, right-clicks tpch_100 itself, the camera zooms on the context menu and points
+    /// at the database entry.
     /// </summary>
     /// <returns>The screen point of the menu entry, where the click is shown.</returns>
-    private static async Task<System.Drawing.PointF> ObjectExplorerIntroAsync(SsmsScene scene, System.Drawing.Rectangle region, string file)
+    private static async Task<System.Drawing.PointF> ObjectExplorerIntroAsync(SsmsScene scene, System.Drawing.Rectangle region, string file, bool onDatabase = false)
     {
         using var tree = new RemoteTreeView(scene.Tree);
         IntPtr server = tree.Roots().First();
@@ -60,29 +67,63 @@ internal static partial class Program
         IntPtr database = tree.Find(databases, t => t == DemoDatabase);
         if (databases == IntPtr.Zero || database == IntPtr.Zero) throw new InvalidOperationException("tpch_100 is not in Object Explorer (connect it to the test instance, Databases expanded).");
 
-        // Folded, as at the start (an earlier take leaves them unfolded).
+        // SSMS in front (an Alt press lets a background process do it), no menu left open by a failed take.
+        Key(VkMenu);
+        SetForegroundWindow(scene.Main);
+        await Task.Delay(300);
+        Key(VkEscape);
+        await Task.Delay(300);
+
+        // The database video shows the tables before and after: Object Explorer must not show those of an earlier take
+        // (dropped since, still in its cache). tpch_100 is refreshed first, off camera.
         IntPtr earlierTables = tree.Find(database, t => t == "Tables");
+        if (onDatabase && earlierTables != IntPtr.Zero)
+        {
+            tree.EnsureVisible(database);
+            await Task.Delay(300);
+            RemoteTreeView.RECT node = tree.TextRect(database);
+            SetCursorPos(node.CenterX, node.CenterY);
+            await Task.Delay(200);
+            MouseButton(RightDown, RightUp);
+            await InvokeAsync(await WaitMenuEntryAsync("Refresh", near: node));
+            await Task.Delay(2500);
+            database = tree.Find(databases, t => t == DemoDatabase);
+            earlierTables = tree.Find(database, t => t == "Tables");
+        }
+
+        // Folded, as at the start (an earlier take leaves them unfolded).
         if (earlierTables != IntPtr.Zero && tree.IsExpanded(earlierTables)) tree.Collapse(earlierTables);
         if (tree.IsExpanded(database)) tree.Collapse(database);
 
-        // The last database first, then tpch_100: it comes to the top of the view.
-        tree.EnsureVisible(tree.Children(databases).Last());
-        await Task.Delay(300);
-        tree.EnsureVisible(database);
-        await Task.Delay(300);
+        if (onDatabase)
+        {
+            // tpch_100 near the top of the view, two databases above it: room below for its tables and its menu.
+            List<IntPtr> all = tree.Children(databases).ToList();
+            tree.ScrollToTop(all[Math.Max(0, all.IndexOf(database) - 2)]);
+            await Task.Delay(300);
+        }
+        else
+        {
+            // The last database first, then tpch_100: it comes to the top of the view.
+            tree.EnsureVisible(tree.Children(databases).Last());
+            await Task.Delay(300);
+            tree.EnsureVisible(database);
+            await Task.Delay(300);
+        }
         RemoteTreeView.RECT serverRect = tree.TextRect(server);
         if (!serverRect.IsEmpty && serverRect.Bottom > scene.ExplorerPane.Top + 70)
             throw new InvalidOperationException("The server node would be in the video: scroll Object Explorer so that it is not visible.");
 
-        // SSMS in front, nothing over the region filmed (an Alt press lets a background process do it).
-        Key(VkMenu);
-        SetForegroundWindow(scene.Main);
+        // The real pointer out of the region until the scene starts.
+        SetCursorPos(5, 5);
         await Task.Delay(800);
 
         _recorder = new ScreenRecorder(System.IO.Path.Combine(_output, file), region, 1200);
         _recorder.Pointer = new System.Drawing.PointF(region.Left + region.Width * 0.55f, region.Top + region.Height * 0.55f);
         _recorder.Start();
         await Task.Delay(1500);
+
+        if (onDatabase) return await DatabaseIntroAsync(scene, tree, database);
 
         await DoubleClickItemAsync(tree, database);
         IntPtr tables = await WaitChildAsync(tree, database, "Tables");
@@ -96,7 +137,7 @@ internal static partial class Program
         await Task.Delay(250);
         _recorder.Click();
         MouseButton(RightDown, RightUp);
-        AutomationElement entry = await WaitMenuEntryAsync();
+        AutomationElement entry = await WaitMenuEntryAsync(MenuText);
         await Task.Delay(1200);
         // The entry is the first one of the menu. Its UI Automation rectangle is off by a row (WinForms menu in a
         // per-monitor DPI-aware SSMS): its row is taken from the menu window instead, 26 pixels high at 125 %.
@@ -140,19 +181,83 @@ internal static partial class Program
         throw new TimeoutException($"{text} did not show in Object Explorer.");
     }
 
-    private static async Task<AutomationElement> WaitMenuEntryAsync()
+    /// <summary>
+    /// A menu item of an open context menu (top-level popup windows only, not the main menu of SSMS). With
+    /// <paramref name="near"/>, the one closest to it, for names that several menus have.
+    /// </summary>
+    private static async Task<AutomationElement> WaitMenuEntryAsync(string text, RemoteTreeView.RECT? near = null, int attempts = 50)
     {
         var condition = new AndCondition(
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem), new PropertyCondition(AutomationElement.NameProperty, MenuText));
-        for (int i = 0; i < 50; i++)
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem), new PropertyCondition(AutomationElement.NameProperty, text));
+        for (int i = 0; i < attempts; i++)
         {
-            AutomationElement? entry = AutomationElement.RootElement.FindFirst(TreeScope.Descendants, condition);
-            if (entry is not null) return entry;
+            var entries = new List<AutomationElement>();
+            foreach (AutomationElement window in MenuWindows())
+            {
+                try
+                {
+                    AutomationElement? entry = window.FindFirst(TreeScope.Descendants, condition);
+                    if (entry is not null && !entry.Current.IsOffscreen && !entry.Current.BoundingRectangle.IsEmpty) entries.Add(entry);
+                }
+                catch (Exception ex) when (ex is ElementNotAvailableException or COMException)
+                {
+                }
+            }
+
+            if (entries.Count > 0)
+            {
+                if (near is not RemoteTreeView.RECT n) return entries[0];
+                return entries.OrderBy(e => Math.Abs(e.Current.BoundingRectangle.Top - n.Top) + Math.Abs(e.Current.BoundingRectangle.Left - n.Left)).First();
+            }
+
             await Task.Delay(100);
         }
 
-        throw new TimeoutException($"No \"{MenuText}\" in the context menu: is FastRestore installed in SSMS 22?");
+        throw new TimeoutException($"No \"{text}\" in the context menu: is FastRestore installed in SSMS 22?");
     }
+
+    private static IntPtr _ssmsMain;
+    private static int _ssmsProcess;
+
+    /// <summary>
+    /// The visible WinForms top-level windows of SSMS other than its main window (Win32 enumeration): its context
+    /// menus and their submenus. UI Automation puts them under the main window, and a search there reads every cell
+    /// of a results grid.
+    /// </summary>
+    private static List<AutomationElement> MenuWindows()
+    {
+        var handles = new List<IntPtr>();
+        EnumWindows((hwnd, _) =>
+        {
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid != _ssmsProcess || hwnd == _ssmsMain || !IsWindowVisible(hwnd)) return true;
+            var name = new System.Text.StringBuilder(256);
+            GetClassName(hwnd, name, name.Capacity);
+            if (name.ToString().StartsWith("WindowsForms10.Window", StringComparison.Ordinal)) handles.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+
+        var windows = new List<AutomationElement>();
+        foreach (IntPtr hwnd in handles)
+        {
+            try
+            {
+                windows.Add(AutomationElement.FromHandle(hwnd));
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or COMException)
+            {
+            }
+        }
+
+        return windows;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr parameter);
+
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int max);
 
     /// <summary>Moves the real pointer and the recorded one together, eased.</summary>
     private static async Task RealMoveAsync(int x, int y)

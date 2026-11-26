@@ -87,6 +87,9 @@ internal sealed class RemoteTreeView : IDisposable
 
     public void EnsureVisible(IntPtr item) => Send(TvmEnsureVisible, IntPtr.Zero, item);
 
+    /// <summary>Scrolls the tree so that the item is the first one in view.</summary>
+    public void ScrollToTop(IntPtr item) => Send(0x110B, (IntPtr)5, item); // TVM_SELECTITEM, TVGN_FIRSTVISIBLE
+
     /// <summary>Folds an item (a take before left it unfolded); its children stay loaded.</summary>
     public void Collapse(IntPtr item) => Send(0x1102, (IntPtr)1, item); // TVM_EXPAND, TVE_COLLAPSE
 
@@ -127,6 +130,7 @@ internal sealed class RemoteTreeView : IDisposable
         public bool IsEmpty => Right <= Left || Bottom <= Top;
         public int CenterX => (Left + Right) / 2;
         public int CenterY => (Top + Bottom) / 2;
+        public int Height => Bottom - Top;
     }
 
     [StructLayout(LayoutKind.Sequential)]

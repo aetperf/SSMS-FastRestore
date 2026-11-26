@@ -74,7 +74,9 @@ internal static partial class Program
 
     /// <summary>
     /// nation, region and part of tpch_100, from the last differential, into the schema restore, part as a clustered
-    /// columnstore; the backup and database files unfolded with ☰, then folded.
+    /// columnstore; the backup and database files unfolded with ☰, then folded. With SSMS 22 running, it starts in its
+    /// Object Explorer: a right-click on tpch_100, the camera zooms on the context menu, the FastRestore entry; then the
+    /// camera follows the window, which opens where SSMS opens it.
     /// </summary>
     private static async Task DatabaseDemo()
     {
@@ -82,13 +84,46 @@ internal static partial class Program
         var backend = new DemoBackend(Backend(node));
         await DropEarlierDemoTables(backend, DemoTables);
         var model = new DatabaseRestoreViewModel(backend, node);
-        var window = new DatabaseRestoreWindow(model) { Width = 1300, Height = 800 };
+        var window = new DatabaseRestoreWindow(model);
         model.ConfirmOverwrite = tables => throw new InvalidOperationException("No table should be overwritten: " + string.Join(", ", tables));
 
-        ShowForRecording(window);
-        await Until(() => !model.IsBusy && model.Picker.SelectedPoint is not null, "a restore point is selected", 60);
+        SsmsScene? scene = FindSsms();
+        System.Drawing.Rectangle region = default;
+        if (scene is null)
+        {
+            window.Width = 1300;
+            window.Height = 800;
+            ShowForRecording(window);
+            await Until(() => !model.IsBusy && model.Picker.SelectedPoint is not null, "a restore point is selected", 60);
+            StartRecording(window, "database-restore.gif");
+        }
+        else
+        {
+            // Where SSMS opens the window: its default size, centered on the SSMS window.
+            double scale = GetDpiForSystem() / 96.0;
+            double width = window.Width * scale, height = window.Height * scale;
+            double left = scene.MainWindow.Left + (scene.MainWindow.Width - width) / 2, top = scene.MainWindow.Top + (scene.MainWindow.Height - height) / 2;
+            region = System.Drawing.Rectangle.FromLTRB(
+                (int)scene.ExplorerPane.Left - 4, (int)Math.Min(scene.ExplorerPane.Top, top) - 4,
+                (int)Math.Max(left + width, scene.ExplorerPane.Right) + 4, (int)Math.Max(scene.ExplorerPane.Bottom, top + height) + 2);
+            await ObjectExplorerIntroAsync(scene, region, "database-restore.gif", onDatabase: true);
+            ClickMenuEntryShown();
+            await Task.Delay(700);
+            _recorder.ZoomOut(800);
+            await Task.Delay(900);
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = left / scale;
+            window.Top = top / scale;
+            window.Topmost = true;
+            window.Show();
+            window.Activate();
+            await Task.Delay(500);
+            // The camera on the window: legible at the width of the GIF.
+            _recorder.ZoomTo(new System.Drawing.RectangleF((float)left, (float)top, (float)width, (float)height), maxZoom: 3, milliseconds: 1000);
+            await Until(() => !model.IsBusy && model.Picker.SelectedPoint is not null, "a restore point is selected", 60);
+        }
+
         Check(model.Picker.SelectedPoint!.Point.Kind == RestorePointKind.Differential, "the last restore point is a differential");
-        StartRecording(window, "database-restore.gif");
         await Task.Delay(1500);
 
         // The last differential, then Next.
@@ -142,8 +177,29 @@ internal static partial class Program
         await Task.Delay(1000);
         await Snapshot(window, "database-3-done");
         await Task.Delay(3500);
-        StopRecording();
-        window.Close();
+        if (scene is null)
+        {
+            StopRecording();
+            window.Close();
+            return;
+        }
+
+        // Back in SSMS: Close, then the restored tables in Object Explorer, Select Top 1000 Rows of part and the
+        // Disk Usage by Top Tables report.
+        await ClickButtonAsync(NextButton(window));
+        if (window.IsVisible) window.Close();
+        var restored = model.Targets.Select(t => t.TargetName).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        try
+        {
+            await DatabaseOutroAsync(scene, region, restored, model.Targets.Single(t => t.Name == "part").TargetName, model.Tables.Single(t => t.Schema == "dbo" && t.Name == "part").Table.Columns.Length);
+        }
+        finally
+        {
+            StopRecording();
+        }
+
+        // The user name was filmed: no GIF.
+        if (_privacyFailed) File.Delete(Path.Combine(_output, "database-restore.gif"));
     }
 
     /// <summary>
