@@ -42,7 +42,9 @@ The most recent restorable point is selected.
 ### Restore several tables, or dropped tables
 
 In a minute: `nation`, `region` and `part` of `tpch_100`, from its last differential backup, into the schema
-`restore`, `part` as a clustered columnstore.
+`restore`, `part` as a clustered columnstore. From the context menu of the database in Object Explorer; then, back
+in SSMS, the restored tables appear in the list, a count of the 20,000,000 rows of `part`, and the Disk Usage by Top
+Tables report.
 
 ![Restoring three tables from a database](docs/images/database-restore.gif)
 
@@ -166,7 +168,8 @@ Tests outside SSMS, both need a desktop session:
 - `.\scripts\ui-live.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` restores real AdventureWorks
   tables on a test instance through the extension's backend.
 - `.\scripts\ui-demo.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` records the two videos and
-  the screenshots of this page on `tpch_100` (the windows stay on top for about two minutes).
+  the screenshots of this page on `tpch_100` (with SSMS 22 open on the instance, real mouse input for about three
+  minutes: do not touch the mouse).
 
 ## Releases
 

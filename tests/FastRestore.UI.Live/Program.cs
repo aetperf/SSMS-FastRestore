@@ -32,6 +32,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--demo") return Demo(args.Skip(1).ToArray());
+        if (args.Length > 0 && args[0] == "--shrink") return Shrink(args.Skip(1).ToArray());
 
         _output = args[0];
         _theme = args[1];
