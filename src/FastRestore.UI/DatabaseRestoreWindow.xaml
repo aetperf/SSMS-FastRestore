@@ -381,9 +381,14 @@
       <!-- Run -->
       <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Run}">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-          <Button DockPanel.Dock="Right" Content="Cancel all" Command="{Binding CancelRunCommand}" Margin="10,0,0,0" Style="{StaticResource FR.Button}" />
+          <Button DockPanel.Dock="Right" Content="Cancel all" Command="{Binding CancelRunCommand}" Margin="10,0,0,0" Style="{StaticResource FR.Button}"
+                  Visibility="{Binding IsRunning, Converter={StaticResource VisibleWhen}}" />
+          <Button DockPanel.Dock="Right" Content="Copy summary" Command="{Binding CopySummaryCommand}" Margin="10,0,0,0" Style="{StaticResource FR.Button}"
+                  Visibility="{Binding Finished, Converter={StaticResource VisibleWhen}}"
+                  ToolTip="Copy the summary of the run as a markdown table, for a ticket or a mail. The same summary is in Output › FastRestore." />
           <StackPanel>
-            <TextBlock Text="{Binding RunSummary}" FontWeight="SemiBold" Margin="0,0,0,4" />
+            <TextBlock Text="{Binding RunSummary}" FontWeight="SemiBold" Margin="0,0,0,4" TextWrapping="Wrap"
+                       ToolTip="Backup data: the size of the tables' data in the backup (data pages), not the bytes FastTransfer moved. The throughputs are over the whole run, the tables being restored side by side." />
             <ProgressBar Height="8" Maximum="{Binding Runs.Count, Mode=OneWay}" Value="{Binding RunsDone, Mode=OneWay}" />
           </StackPanel>
         </DockPanel>
@@ -396,8 +401,8 @@
                     <Grid>
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="3*" />
-                        <ColumnDefinition Width="2*" />
-                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="1.5*" />
+                        <ColumnDefinition Width="3*" />
                         <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
                       <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />

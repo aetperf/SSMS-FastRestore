@@ -189,6 +189,9 @@ internal sealed class FakeBackend : IRestoreBackend
         return Task.Delay(50, cancellationToken);
     }
 
+    /// <summary>The rows the fake FastTransfer says it loaded into Customers.</summary>
+    public const long CustomersRowsLoaded = 98_765;
+
     public async Task<int> RunFastTransferAsync(IReadOnlyList<string> arguments, string logFile, Action<string> output, CancellationToken cancellationToken)
     {
         string table = arguments[arguments.ToList().IndexOf("--sourcetable") + 1];
@@ -201,11 +204,22 @@ internal sealed class FakeBackend : IRestoreBackend
         string Value(string option) => arguments[arguments.ToList().IndexOf(option) + 1];
         lock (Sql) Sql.Add("LOAD " + Value("--targettable") + " " + string.Join(" ", arguments));
         if (table == "OrderLines") return 1;
+
+        // FastTransfer's totals, for one table: the others keep the rows of the backup statistics.
+        if (table == "Customers") await Task.Run(() => output("12:00:00 INF Total rows : " + CustomersRowsLoaded.ToString(System.Globalization.CultureInfo.InvariantCulture)), cancellationToken);
         lock (_restored) _restored.Add((Value("--targetdatabase"), Value("--targetschema"), Value("--targettable")));
         return 0;
     }
 
     public void OpenOptions()
     {
+    }
+
+    /// <summary>The summaries written to Output › FastRestore.</summary>
+    public List<string> Reports { get; } = new();
+
+    public void Report(string summary)
+    {
+        lock (Reports) Reports.Add(summary);
     }
 }

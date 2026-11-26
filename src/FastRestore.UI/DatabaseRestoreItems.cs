@@ -385,9 +385,41 @@ public sealed class RunItem : ObservableObject
 
     public string? LogFile { get; set; }
 
+    /// <summary>FastTransfer's totals, read from the lines of the log.</summary>
+    public FastTransferTotals Totals { get; } = new();
+
+    private readonly System.Diagnostics.Stopwatch _clock = new();
+
+    /// <summary>From the start of this table (its creation included) to its end; zero for a table never started.</summary>
+    public TimeSpan Elapsed => _clock.Elapsed;
+
+    /// <summary>How it ended, set as soon as it ends (the properties shown follow on the UI thread); null before.</summary>
+    public TableRestoreResult? Result { get; private set; }
+
+    public void Start() => _clock.Restart();
+
+    /// <summary>Stops the clock and keeps the result: rows from FastTransfer, else from the backup statistics.</summary>
+    public TableRestoreResult End(RunState state, string? error = null)
+    {
+        _clock.Stop();
+        Result = new TableRestoreResult
+        {
+            Source = $"{Target.Schema}.{Target.Name}",
+            Target = $"[{Target.TargetDatabase}].[{Target.TargetSchema}].[{Target.TargetName}]",
+            State = state switch { RunState.Done => TableRestoreState.Done, RunState.Failed => TableRestoreState.Failed, _ => TableRestoreState.Cancelled },
+            // DataBytes is null when the driver gave no statistics: the row count is then unknown too.
+            Rows = Totals.Rows ?? (Target.Table.DataBytes is null ? null : Target.Rows),
+            DataBytes = Target.Table.DataBytes,
+            Elapsed = Elapsed,
+            Error = error,
+        };
+        return Result;
+    }
+
     /// <summary>Thread-safe: FastTransfer's output arrives on pool threads; the UI is refreshed in batches.</summary>
     public void Append(string line)
     {
+        Totals.Observe(line);
         lock (_log)
         {
             _log.AppendLine(RunLog.Stamp(line));

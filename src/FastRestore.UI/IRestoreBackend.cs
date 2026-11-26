@@ -72,4 +72,7 @@ public interface IRestoreBackend
     string LogDirectory { get; }
 
     void OpenOptions();
+
+    /// <summary>Writes the summary of a restore to Output › FastRestore.</summary>
+    void Report(string summary);
 }

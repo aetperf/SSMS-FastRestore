@@ -169,6 +169,10 @@
                   Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ButtonStyleKey}}" />
           <Button Content="Open the FastTransfer log" Command="{Binding OpenLogCommand}" MinWidth="160" Margin="8,0,0,0"
                   Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ButtonStyleKey}}" />
+          <Button Content="Copy summary" Command="{Binding CopySummaryCommand}" MinWidth="120" Margin="8,0,0,0"
+                  Visibility="{Binding Finished, Converter={StaticResource VisibleWhen}}"
+                  ToolTip="Copy the summary of the run as markdown, for a ticket or a mail. The same summary is in Output › FastRestore."
+                  Style="{DynamicResource {x:Static vsshell:VsResourceKeys.ButtonStyleKey}}" />
         </StackPanel>
         <TextBox x:Name="LogBox" Text="{Binding Log, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource Mono}"
                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" local:LogTail.Follow="True" />

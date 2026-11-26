@@ -56,4 +56,6 @@ internal sealed class DemoBackend : IRestoreBackend
         _inner.RunFastTransferAsync(arguments, logFile, line => output(Redact(line)), cancellationToken);
 
     public void OpenOptions() => _inner.OpenOptions();
+
+    public void Report(string summary) => _inner.Report(summary);
 }

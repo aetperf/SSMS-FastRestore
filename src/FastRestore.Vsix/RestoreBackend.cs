@@ -62,6 +62,9 @@ internal sealed class RestoreBackend : IRestoreBackend
 
     public string LogDirectory { get; }
 
+    /// <summary>On a line of its own under the time, so that the table of the summary stays aligned.</summary>
+    public void Report(string summary) => _log.Write("Restore summary:" + Environment.NewLine + summary.TrimEnd());
+
     private NodeConnection Connection => _connection ?? throw new InvalidOperationException("No connection.");
 
     private string? FindSetupProblem(OptionsPage options)
