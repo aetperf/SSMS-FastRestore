@@ -16,6 +16,17 @@ public sealed class StepVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
 
+/// <summary>A length (an ActualHeight...) times the fraction given as parameter ("0.45"): a maximum size relative to a container.</summary>
+public sealed class FractionConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is double length && parameter is string p && double.TryParse(p, NumberStyles.Float, CultureInfo.InvariantCulture, out double fraction)
+            ? Math.Max(0, length * fraction)
+            : double.PositiveInfinity;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
 /// <summary>Visible when the value is true, or a non-empty string, or any other non-null object.</summary>
 public sealed class VisibleWhenConverter : IValueConverter
 {

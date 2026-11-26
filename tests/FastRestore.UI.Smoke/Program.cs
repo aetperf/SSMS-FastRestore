@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FastRestore.Core;
+using FastRestore.Core.Backups;
 using FastRestore.Core.Restore;
 using FastRestore.Core.Sql;
 using FastRestore.UI;
@@ -103,6 +104,27 @@ internal static partial class Program
         await Task.Delay(100);
         Check(model.ShowFiles, "☰ unfolds the files panel");
         await Snapshot(window, "db-2b-files");
+
+        // A backup striped over 16 files and a database of 20 files: the panel stops at 30 % of the step's height and
+        // scrolls, the tables keep their room.
+        var shownBackupFiles = model.BackupFiles.ToList();
+        var shownDatabaseFiles = model.DatabaseFiles.ToList();
+        model.BackupFiles.Clear();
+        for (int i = 1; i <= 16; i++) model.BackupFiles.Add(new BackupFileItem($@"\\backup01\sql\SalesDb\SalesDb_FULL_{i:00}_of_16.bak", "full", 3_450_000_000));
+        for (int i = 1; i <= 19; i++)
+            model.DatabaseFiles.Add(new DatabaseFileItem(new DatabaseFileRecord { LogicalName = $"SalesDb_Data{i:00}", PhysicalName = $@"F:\Data\SalesDb_Data{i:00}.ndf", FileType = 'D', FileGroup = "DATA", FileSize = 16L << 30, BackupSize = 9L << 30 }));
+        await Task.Delay(200);
+        FrameworkElement tablesStep = (FrameworkElement)window.FindName("TablesStep");
+        ScrollViewer filesScroll = (ScrollViewer)window.FindName("FilesScroll");
+        Check(filesScroll.ActualHeight <= tablesStep.ActualHeight * 0.3 + 1, $"the files panel stops at 30 % of the step ({filesScroll.ActualHeight:0} of {tablesStep.ActualHeight:0})");
+        Check(filesScroll.ExtentHeight > filesScroll.ViewportHeight && filesScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible, "the files panel scrolls when its files exceed it");
+        DataGrid tablesGrid = Find<DataGrid>(window, g => g.IsVisible && ReferenceEquals(g.ItemsSource, model.TablesView));
+        Check(tablesGrid.ActualHeight >= 120, $"the tables keep their room ({tablesGrid.ActualHeight:0})");
+        await Snapshot(window, "db-2c-many-files");
+        model.BackupFiles.Clear();
+        model.DatabaseFiles.Clear();
+        foreach (BackupFileItem file in shownBackupFiles) model.BackupFiles.Add(file);
+        foreach (DatabaseFileItem file in shownDatabaseFiles) model.DatabaseFiles.Add(file);
         filesToggle.IsChecked = false;
 
         // "Restore to Database..." is off and grey until a table is picked, then on and blue.
