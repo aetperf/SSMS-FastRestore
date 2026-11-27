@@ -13,7 +13,7 @@ using FastRestore.Vsix;
 namespace FastRestore.UI.Smoke;
 
 /// <summary>
-/// <c>FastRestore.UI.Live.exe &lt;output&gt; &lt;theme&gt; &lt;server&gt; &lt;database&gt; &lt;FastTransfer.exe&gt; &lt;licence&gt; [suffix]</c>:
+/// <c>FastRestore.UI.Live.exe &lt;output&gt; &lt;theme&gt; &lt;server&gt; &lt;database&gt; &lt;FastTransfer.exe&gt; &lt;license&gt; [suffix]</c>:
 /// restores real tables through the extension's backend and saves a PNG of each step; <c>result-live.txt</c> lists the
 /// checks that failed, <c>restored.txt</c> the tables created.
 /// </summary>
@@ -87,7 +87,7 @@ internal static partial class Program
             UserName = (string?)null,
             Authentication = "ActiveDirectoryIntegrated",
         })!;
-        var backend = new RestoreBackend(node, connection, _options, null!, _log);
+        var backend = new RestoreBackend(node, connection, _options, null!, _log, "(live test, outside SSMS)");
         _log.Write($"FastTransfer {backend.FastTransfer?.Executable} {backend.FastTransfer?.Version}; driver {backend.FastTransfer?.DriverPath}");
         Check(backend.SetupProblem is null, "no setup problem: " + backend.SetupProblem);
         return backend;

@@ -214,7 +214,7 @@ jobs:
           **SSMS 20**: close SSMS 20, unzip ``FastRestore-ssms20-$env:NAME.zip`` and run ``.\install-ssms20.ps1`` in it
           (administrator rights, asked through UAC). ``-Uninstall`` removes it.
 
-          Then set FastTransfer.exe and its licence in Tools > Options > FastRestore. See the
+          Then set FastTransfer.exe and its license in Tools > Options > FastRestore. See the
           [README](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md).
 
           ``SHA256SUMS`` holds the SHA-256 of the assets.

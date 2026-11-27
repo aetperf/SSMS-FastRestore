@@ -4,7 +4,7 @@ using System.IO;
 
 namespace FastRestore.Core.FastTransfer;
 
-/// <summary>A FastTransfer installation checked for FastRestore: version, bundled backup driver, licence.</summary>
+/// <summary>A FastTransfer installation checked for FastRestore: version, bundled backup driver, license.</summary>
 public sealed class FastTransferInstallation
 {
     public static readonly Version MinimumVersion = new(1, 1, 0);
@@ -40,7 +40,7 @@ public sealed class FastTransferInstallation
     public bool IsUsable => Problem is null;
 
     /// <param name="executable">FastTransfer.exe, as configured.</param>
-    /// <param name="licensePath">The licence file, as configured; default <c>FastTransfer.lic</c> next to the executable.</param>
+    /// <param name="licensePath">The license file, as configured; default <c>FastTransfer.lic</c> next to the executable.</param>
     /// <param name="bundledFile">
     /// For a release, a single <c>FastTransfer.exe</c> with the drivers packed inside: (executable, file name) → the
     /// path the file was extracted to, or null (see <see cref="SingleFileBundle.Extract"/>).
@@ -87,7 +87,7 @@ public sealed class FastTransferInstallation
 
         string license = string.IsNullOrWhiteSpace(licensePath) ? Path.Combine(directory, "FastTransfer.lic") : licensePath!;
         if (!Path.IsPathRooted(license) || !fileExists(license))
-            return new FastTransferInstallation(exe, version, driver, null, "No FastTransfer licence found: set its location in the FastRestore options, or get a trial licence.");
+            return new FastTransferInstallation(exe, version, driver, null, "No FastTransfer license found: set its location in the FastRestore options, or get a trial license.");
 
         return new FastTransferInstallation(exe, version, driver, Path.GetFullPath(license), null);
     }

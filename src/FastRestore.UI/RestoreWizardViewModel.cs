@@ -128,6 +128,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
         NextCommand = new RelayCommand(() => _ = NextAsync(), () => CanGoNext);
         CancelRunCommand = new RelayCommand(() => _run?.Cancel(), () => IsRunning);
         CopySummaryCommand = new RelayCommand(() => CopyText(_summaryText), () => Finished && _summaryText is not null);
+        AboutCommand = new RelayCommand(() => ShowAbout?.Invoke(_backend.About()));
         OpenTrialCommand = new RelayCommand(() => Open(FastTransferInstallation.TrialUrl));
         OpenOptionsCommand = new RelayCommand(() => _backend.OpenOptions());
         CopyErrorCommand = new RelayCommand(() => CopyText(Error), () => !string.IsNullOrEmpty(Error));
@@ -158,6 +159,11 @@ public sealed class RestoreWizardViewModel : ObservableObject
 
     /// <summary>Copies the summary of the run (markdown, for a ticket or a mail); the same text is in Output › FastRestore.</summary>
     public RelayCommand CopySummaryCommand { get; }
+
+    /// <summary>Opens About SSMS FastRestore (set by the window: <see cref="ShowAbout"/>).</summary>
+    public RelayCommand AboutCommand { get; }
+
+    public Action<AboutInfo>? ShowAbout { get; set; }
 
     public RelayCommand OpenTrialCommand { get; }
 

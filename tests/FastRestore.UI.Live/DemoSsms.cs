@@ -13,7 +13,7 @@ namespace FastRestore.UI.Smoke;
 /// expanded by double-clicks, a right-click on dbo.supplier, the pointer on "FastRestore Table from Backups...". Real
 /// mouse input (do not touch the mouse meanwhile). The menu is then closed and the same wizard opens where SSMS opens
 /// it (centered on its main window), run by this harness: its FastTransfer output carries no personal data, which the
-/// wizard in SSMS would show (licence holder, Windows profile path). The database video starts the same way, with a
+/// wizard in SSMS would show (license holder, Windows profile path). The database video starts the same way, with a
 /// right-click on tpch_100 and a zoom on the context menu.
 /// </summary>
 internal static partial class Program

@@ -315,6 +315,26 @@ internal static partial class Program
         Check(Find<ListBox>(confirm, l => true).Items.Count == 3, "the tables are listed");
         await Snapshot(confirm, "db-6-confirm-overwrite");
         confirm.Close();
+
+        // About: the link under the logo asks the backend; the window lists the versions and FastTransfer, Copy
+        // diagnostics hides the user's folders and name.
+        Check(Find<TextBlock>(window, t => t.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any(h => h.Command == model.AboutCommand)) is not null, "an About link in the header");
+        FastRestore.Core.AboutInfo? asked = null;
+        model.ShowAbout = info => asked = info;
+        model.AboutCommand.Execute(null);
+        Check(asked?.ExtensionVersion == "0.2.0-smoke", "About asks the backend");
+        var about = new AboutWindow(asked!) { Owner = window };
+        about.Show();
+        await Task.Delay(200);
+        Check(Find<TextBox>(about, t => t.Text == "valid, signed by Architecture & Performance") is not null, "About shows the signature");
+        Check(Find<TextBlock>(about, t => t.Text.Contains("commercial components under a separate license")) is not null, "About states the commercial license of FastTransfer");
+        Check(Find<TextBlock>(about, t => t.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any(h => (h.Tag as string) == "https://fasttransfer.arpe.io")) is not null,
+            "About links to the FastTransfer website");
+        Check(about.Diagnostics.Contains(@"%USERPROFILE%\Tools\FT\FastTransfer.exe") && about.Diagnostics.Contains(": arpemsbackup_adbc_driver.dll (SHA-256 1a2b3c4d5e6f)") &&
+              !about.Diagnostics.Contains("smoke\\") && !about.Diagnostics.Contains("SalesDb") && !about.Diagnostics.Contains("SS2025"),
+            "the diagnostics have no server, database, user folder nor name");
+        await Snapshot(about, "about");
+        about.Close();
         window.Close();
     }
 

@@ -16,6 +16,7 @@ public partial class RestoreWizardWindow : Window
         InitializeComponent();
         model.CloseRequested += (_, _) => Close();
         model.ConfirmOverwrite = tables => ConfirmOverwriteWindow.Ask(this, tables);
+        model.ShowAbout = info => AboutWindow.Open(this, info);
         Loaded += async (_, _) => await model.StartAsync();
     }
 

@@ -1,0 +1,79 @@
+<Window x:Class="FastRestore.UI.AboutWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
+    xmlns:local="clr-namespace:FastRestore.UI"
+    Title="About SSMS FastRestore"
+    Width="720" SizeToContent="Height" MinWidth="520"
+    WindowStartupLocation="CenterOwner"
+    ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
+    Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
+    Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}">
+
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/FastRestore.UI;component/Theme.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <!-- Versions, the FastTransfer found, the licenses; Copy diagnostics copies the same lines without the user's folders. -->
+  <DockPanel Margin="16">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+      <local:ArpeLogo DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,0,0,0" />
+      <StackPanel>
+        <TextBlock Text="SSMS FastRestore" FontSize="16" FontWeight="SemiBold" />
+        <TextBlock x:Name="Subtitle" Style="{StaticResource FR.Muted}" Margin="0,2,0,0" TextWrapping="Wrap" />
+      </StackPanel>
+    </DockPanel>
+
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
+      <Button x:Name="CopyButton" DockPanel.Dock="Left" Content="Copy diagnostics" Click="OnCopy" Style="{StaticResource FR.Button}"
+              ToolTip="Copy these lines for a support request: no server nor database name, your folders written %LOCALAPPDATA%, %USERPROFILE%..." />
+      <TextBlock x:Name="Copied" DockPanel.Dock="Left" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource FR.Muted}" />
+      <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" IsDefault="True" MinWidth="80" Style="{StaticResource FR.Button}" />
+    </DockPanel>
+
+    <StackPanel>
+      <ItemsControl x:Name="Lines" AutomationProperties.Name="Versions and FastTransfer">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Grid Margin="0,2">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="160" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding Key}" Style="{StaticResource FR.Muted}" VerticalAlignment="Top" />
+              <!-- Selectable: a path or a version can be copied alone. -->
+              <TextBox Grid.Column="1" Text="{Binding Value, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Padding="0" Background="Transparent"
+                       Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}" TextWrapping="Wrap" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Grid Margin="0,2">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="160" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="FastTransfer Website" Style="{StaticResource FR.Muted}" />
+        <TextBlock Grid.Column="1">
+          <Hyperlink x:Name="FastTransferLink" Click="OnLink"><Run x:Name="FastTransferLinkText" /></Hyperlink>
+        </TextBlock>
+      </Grid>
+
+      <Border BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,10,0,0"
+              BorderBrush="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBorderBrushKey}}">
+        <StackPanel>
+          <TextBlock TextWrapping="Wrap">
+            <Run Text="SSMS FastRestore is open source, under the" />
+            <Hyperlink x:Name="LicenseLink" Click="OnLink"><Run Text="Apache-2.0 license" /></Hyperlink><Run Text="." />
+            <Hyperlink x:Name="RepositoryLink" Click="OnLink"><Run Text="Source code" /></Hyperlink>
+          </TextBlock>
+          <TextBlock x:Name="Commercial" TextWrapping="Wrap" Margin="0,6,0,0" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </DockPanel>
+</Window>

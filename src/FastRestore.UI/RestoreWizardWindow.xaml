@@ -25,7 +25,13 @@
   <DockPanel Margin="16">
     <!-- Header, the arpe.io logo at the top right -->
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-    <local:ArpeLogo DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,0,0,0" />
+    <!-- The logo, and About under it. -->
+    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,0,0,0">
+      <local:ArpeLogo HorizontalAlignment="Center" />
+      <TextBlock HorizontalAlignment="Center" Margin="0,2,0,0" FontSize="11">
+        <Hyperlink Command="{Binding AboutCommand}" ToolTip="About SSMS FastRestore: versions, FastTransfer found, licenses, Copy diagnostics"><Run Text="About" /></Hyperlink>
+      </TextBlock>
+    </StackPanel>
     <StackPanel>
       <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" />
       <TextBlock Text="{Binding Source}" ToolTip="{Binding Source}" TextTrimming="CharacterEllipsis" Opacity="0.75" Margin="0,2,0,0" />

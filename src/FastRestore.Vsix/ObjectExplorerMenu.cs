@@ -159,7 +159,7 @@ internal sealed class ObjectExplorerMenu
 #if !SSMS20
             options.LoadFromUnifiedSettings(_package, _log);
 #endif
-            var backend = new RestoreBackend(node, connection, options, _package, _log);
+            var backend = new RestoreBackend(node, connection, options, _package, _log, _ssms.Version);
             System.Windows.Window window = node.Kind == NodeKind.Database
                 ? new DatabaseRestoreWindow(new DatabaseRestoreViewModel(backend, node))
                 : new RestoreWizardWindow(new RestoreWizardViewModel(backend, node));

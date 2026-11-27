@@ -75,4 +75,7 @@ public interface IRestoreBackend
 
     /// <summary>Writes the summary of a restore to Output › FastRestore.</summary>
     void Report(string summary);
+
+    /// <summary>The versions and the FastTransfer found, for the About window; no server nor database name.</summary>
+    FastRestore.Core.AboutInfo About();
 }
