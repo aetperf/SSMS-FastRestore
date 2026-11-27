@@ -48,7 +48,10 @@ public sealed class BackupSetRecord
 
     public DateTime? StartDate { get; set; }
 
-    public bool IsCompressed => CompressedSize is long c && BackupSize is long b && c < b;
+    /// <summary>Known from the file itself (backup files picked by the user: msdb's sizes are not there).</summary>
+    public bool? Compressed { get; set; }
+
+    public bool IsCompressed => Compressed ?? (CompressedSize is long c && BackupSize is long b && c < b);
 
     public bool IsFull => Type == 'D';
 

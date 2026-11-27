@@ -326,7 +326,9 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
                     return;
                 }
 
-                read = BackupFileSets.From(result.Sets ?? Array.Empty<BackupSetRow>());
+                // the sizes and the compression of the backups, from their files (the driver does not tell them)
+                IReadOnlyList<BackupSetRow> rows = result.Sets ?? (IReadOnlyList<BackupSetRow>)Array.Empty<BackupSetRow>();
+                read = await Task.Run(() => BackupFileSets.From(rows, _backend.FileState, BackupFileSets.IsCompressedFile), ct);
             });
             if (!completed || read is null) return;
             _fileSets = read;

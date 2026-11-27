@@ -61,6 +61,57 @@ public class BackupFileSetsTests
         Assert.Equal(@"C:\bak", latest.Directory);
     }
 
+    [Fact]
+    public void The_size_and_the_compression_come_from_the_files()
+    {
+        BackupFileSets f = BackupFileSets.From(Rows(), path => new BackupFileState(true, null, path.EndsWith("diff.bak") ? 300 : 1000), path => path.EndsWith("diff.bak") ? false : true);
+        Assert.Equal(2000, f.Sets[0].CompressedSize);
+        Assert.True(f.Sets[0].IsCompressed);
+        Assert.Equal(300, f.Sets[1].CompressedSize);
+        Assert.False(f.Sets[1].IsCompressed);
+
+        // two backups in one file: each shows the size of the file
+        BackupSetRow[] rows = Rows();
+        BackupSetRow second = new()
+        {
+            MediaSet = 2, FamilyCount = 1, Files = rows[1].Files, Position = 2, Kind = "differential", Usable = true, Complete = true,
+            BackupSetGuid = "90A6879D-BD1A-49A0-B3E6-A81346EE5C4E", DifferentialBaseGuid = FullGuid, FamilyGuid = Family, DatabaseName = "tpch",
+            FinishDate = "2026-11-23 01:04:29",
+        };
+        f = BackupFileSets.From(rows.Append(second), _ => new BackupFileState(true, null, 300));
+        Assert.All(f.Sets.Where(s => s.IsDifferential), s => Assert.Equal(300, s.CompressedSize));
+        Assert.Null(f.Sets[0].Compressed);
+
+        // a file this machine does not see: no size
+        f = BackupFileSets.From(Rows(), path => path.EndsWith("diff.bak") ? BackupFileState.Missing : new BackupFileState(true, null, 1000));
+        Assert.Null(f.Sets[1].CompressedSize);
+    }
+
+    [Fact]
+    public void A_compressed_backup_starts_with_MSSQLBAK()
+    {
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "fr-head-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            string Write(string name, string head)
+            {
+                string path = System.IO.Path.Combine(dir, name);
+                System.IO.File.WriteAllBytes(path, System.Text.Encoding.ASCII.GetBytes(head + "\0\0\0\0rest"));
+                return path;
+            }
+
+            Assert.True(BackupFileSets.IsCompressedFile(Write("c.bak", "MSSQLBAK")));
+            Assert.False(BackupFileSets.IsCompressedFile(Write("u.bak", "TAPE")));
+            Assert.Null(BackupFileSets.IsCompressedFile(Write("t.txt", "hello wo")));
+            Assert.Null(BackupFileSets.IsCompressedFile(System.IO.Path.Combine(dir, "missing.bak")));
+        }
+        finally
+        {
+            System.IO.Directory.Delete(dir, true);
+        }
+    }
+
     [Theory]
     [InlineData("copy-only full", 'D')]
     [InlineData("multi-base differential", 'I')]
