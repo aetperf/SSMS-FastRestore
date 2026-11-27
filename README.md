@@ -195,7 +195,7 @@ Tests outside SSMS, both need a desktop session:
   `artifacts\ui-smoke`: light and dark (SSMS 22 build), blue (SSMS 20 build). Run it after any UI change.
 - `.\scripts\ui-live.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` restores real AdventureWorks
   tables on a test instance through the extension's backend.
-- `.\scripts\ui-demo.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` records the two videos and
+- `.\scripts\ui-demo.ps1 -FastTransfer <FastTransfer.exe> -License <FastTransfer.lic>` records the three videos and
   the screenshots of this page on `tpch_100` (with SSMS 22 open on the instance, real mouse input for about three
   minutes: do not touch the mouse).
 
