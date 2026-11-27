@@ -137,6 +137,11 @@ whole log.
 | FastTransfer.exe | `%FASTTRANSFER_HOME%\FastTransfer.exe` (`FASTTRANSFER_HOME` is the folder), then `C:\Program Files\FastTransfer\FastTransfer.exe` |
 | License file | `FastTransfer.lic` next to FastTransfer.exe |
 | Allow an unsigned FastTransfer | off; turn it on only for a development build of FastTransfer |
+| Indexing of compressed backups | **FastIndex**: the first read of a compressed full backup decompresses only the page headers that name each extent (about 12 times less processor, which leaves it to the SQL Server of the machine); **FullRead**: every page header is read, every block decompressed whole |
+
+The indexing option needs the ArpeMSBackup driver 0.6.0 or later, bundled with FastTransfer; FastRestore gives it to its engine and to
+FastTransfer (`ARPEMSBACKUP_INDEX_READ=full` for FullRead), so both use the same index of the backup. An older driver reads every page
+header whatever the option.
 
 FastTransfer.exe must be signed by **Architecture & Performance** (the organization of the certificate, exactly): a
 FastTransfer signed by anyone else is refused, even with unsigned builds allowed.

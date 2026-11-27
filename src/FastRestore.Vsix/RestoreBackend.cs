@@ -29,6 +29,7 @@ internal sealed class RestoreBackend : IRestoreBackend
     private readonly string _engine;
     private readonly string _ssmsVersion;
     private readonly bool _allowUnsigned;
+    private readonly BackupIndexing _indexing;
 
     public RestoreBackend(ObjectExplorerNode node, NodeConnection? connection, OptionsPage options, Package package, OutputLog log, string ssmsVersion)
     {
@@ -38,6 +39,7 @@ internal sealed class RestoreBackend : IRestoreBackend
         _log = log;
         _ssmsVersion = ssmsVersion;
         _allowUnsigned = options.AllowUnsignedFastTransfer;
+        _indexing = options.IndexRead;
         _engine = Path.Combine(Path.GetDirectoryName(typeof(RestoreBackend).Assembly.Location)!, "Engine", "FastRestore.Engine.exe");
         Source = new RestoreTarget(connection?.ServerName ?? node.Server ?? string.Empty, node.Database ?? string.Empty);
         LogDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FastRestore", "logs");
@@ -92,6 +94,7 @@ internal sealed class RestoreBackend : IRestoreBackend
             Windows = $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription.Trim()} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
             FastTransferPath = string.IsNullOrEmpty(FastTransfer?.Executable) ? null : FastTransfer!.Executable,
             UnsignedAllowed = _allowUnsigned,
+            Indexing = _indexing == BackupIndexing.FullRead ? "FullRead (every page header read)" : "FastIndex (the page headers that name the extents)",
             Problem = FastTransfer?.Problem,
             PrivateFolders = new[]
             {
@@ -365,6 +368,11 @@ internal sealed class RestoreBackend : IRestoreBackend
             StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = LogDirectory,
         };
+
+        // How the backup driver indexes a compressed backup, the same in the engine and in FastTransfer (one index file).
+        KeyValuePair<string, string?> indexing = BackupIndexingEnvironment.For(_indexing);
+        if (indexing.Value is null) start.EnvironmentVariables.Remove(indexing.Key);
+        else start.EnvironmentVariables[indexing.Key] = indexing.Value;
 
         using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);

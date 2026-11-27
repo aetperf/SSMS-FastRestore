@@ -42,6 +42,9 @@ public sealed class AboutInfo
     /// <summary><c>Microsoft Windows 10.0.26300 (X64)</c>.</summary>
     public string Windows { get; set; } = string.Empty;
 
+    /// <summary>The option "Indexing of compressed backups": FastIndex or FullRead.</summary>
+    public string? Indexing { get; set; }
+
     /// <summary>FastTransfer.exe as configured or found; null when none is set.</summary>
     public string? FastTransferPath { get; set; }
 
@@ -98,8 +101,9 @@ public sealed class AboutInfo
             new("SSMS", SsmsVersion),
             new(".NET", Runtime),
             new("Windows", Windows),
-            new("FastTransfer", FastTransferPath is null ? "not set" : FastTransferPath + (FastTransferFound ? string.Empty : " (not found)")),
         };
+        if (Indexing is not null) lines.Add(new("Backup indexing", Indexing));
+        lines.Add(new("FastTransfer", FastTransferPath is null ? "not set" : FastTransferPath + (FastTransferFound ? string.Empty : " (not found)")));
         if (FastTransferFound)
         {
             lines.Add(new("FastTransfer version", FastTransferVersion?.ToString() ?? "unknown"));

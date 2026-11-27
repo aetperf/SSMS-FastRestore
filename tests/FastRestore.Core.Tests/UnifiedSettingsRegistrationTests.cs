@@ -29,11 +29,11 @@ public class UnifiedSettingsRegistrationTests
 
         var registered = Regex.Matches(registration, "\"(fastRestore\\.general\\.\\w+)\"\\s*:\\s*\\{").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
         var read = Regex.Matches(page, "Moniker = \"([^\"]+)\"").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(3, registered.Count);
+        Assert.Equal(4, registered.Count);
         Assert.Equal(registered.OrderBy(m => m), read.OrderBy(m => m));
 
         var migrated = Regex.Matches(registration, "\"path\"\\s*:\\s*\"FastRestore\\.Vsix\\.OptionsPage\\.(\\w+)\"").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(3, migrated.Count);
+        Assert.Equal(4, migrated.Count);
         foreach (string property in migrated) Assert.Matches($@"public \w+ {property} \{{ get; set; \}}", page);
     }
 }
