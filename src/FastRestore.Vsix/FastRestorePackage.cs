@@ -7,7 +7,7 @@ using Task = System.Threading.Tasks.Task;
 namespace FastRestore.Vsix;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("SSMS FastRestore", "Restore single tables from SQL Server backups with FastTransfer.", "0.2.0")]
+[InstalledProductRegistration("SSMS FastRestore", "Restore single tables from SQL Server backups with FastTransfer.", "0.2.1")]
 [Guid(PackageGuidString)]
 [ProvideAutoLoad(ObjectExplorerToolWindowGuid, PackageAutoLoadFlags.BackgroundLoad)]
 #if SSMS20

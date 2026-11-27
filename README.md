@@ -16,7 +16,7 @@ Status: in development; preview releases first. See the [specification](docs/SPE
 ## Install
 
 From the [releases](../../releases) (assemblies, engine and install script signed by Architecture & Performance; the
-`.vsix` package itself is not signed yet):
+notes of each release say whether its `.vsix` package is signed too):
 
 - **SSMS 22 / 21**: close SSMS, then open `FastRestore-<version>.vsix` (or run the `VSIXInstaller.exe` of SSMS, in
   `Common7\IDE`, with the file).
@@ -208,6 +208,12 @@ certificate of Architecture & Performance) and publishes a GitHub release for ea
 
 - `vX.Y.Z-rcN`: a preview release, from a commit of `main`;
 - `vX.Y.Z`: a release, from a commit of the `release` branch only (`main` is merged into it by pull request).
+
+## Contributing
+
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) (build, tests, CI in your fork, a longer
+FastTransfer trial for development) and the [Code of Conduct](CODE_OF_CONDUCT.md), which welcomes AI-assisted
+contributions that are tested and understood by their author. Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

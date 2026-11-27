@@ -5,7 +5,7 @@
   <Identifier Id="FastRestore.4e7ba7c9-3a49-4610-9a4b-bd625332289c">
     <Name>SSMS FastRestore</Name>
     <Author>ARPE</Author>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <Description xml:space="preserve">Restore single tables from SQL Server full and differential backups, without restoring the database, from the Object Explorer of SSMS. Uses FastTransfer (commercial, licensed separately, not included).</Description>
     <Locale>1033</Locale>
     <MoreInfoUrl>https://github.com/aetperf/SSMS-FastRestore</MoreInfoUrl>
