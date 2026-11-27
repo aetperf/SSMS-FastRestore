@@ -59,8 +59,16 @@ internal static partial class Program
         {
             try
             {
-                await DatabaseLive();
-                await TableLive();
+                // FASTRESTORE_LIVE_FILES=a.bak;b.bak...: the Databases folder only, with these backup files
+                if (Environment.GetEnvironmentVariable("FASTRESTORE_LIVE_FILES") is string files && files.Length > 0)
+                {
+                    await FilesLive(files.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
+                }
+                else
+                {
+                    await DatabaseLive();
+                    await TableLive();
+                }
             }
             catch (Exception ex)
             {
@@ -151,6 +159,72 @@ internal static partial class Program
         TextBox detailLog = Find<TextBox>(window, t => t.IsVisible && t.Text.Contains("Provided Run ID"));
         Check(detailLog.VerticalOffset > 0 && LogTail.IsAtTail(detailLog), "the log of SalesOrderDetail opens on its tail");
         await Snapshot(window, "live-5-done");
+        window.Close();
+    }
+
+    /// <summary>
+    /// The Databases folder: backup files picked (read by the driver bundled with FastTransfer, 0.7.0+), the latest point
+    /// of their database, two of its tables restored with the suffix into the database of the same name.
+    /// </summary>
+    private static async Task FilesLive(string[] files)
+    {
+        var node = ObjectExplorerNode.FromNavigationContext($"Server[@Name='{_server}']/DatabasesFolder");
+        RestoreBackend backend = Backend(node);
+        var model = new DatabaseRestoreViewModel(backend, node);
+        var window = new DatabaseRestoreWindow(model);
+        model.PickFiles = () => files;
+        model.ConfirmOverwrite = tables => { _log.Write("Confirmed the overwrite of " + string.Join(", ", tables)); return true; };
+        Show(window);
+
+        await Until(() => model.Step == DatabaseStep.BackupFiles, "the backup files step", 30);
+        model.AddFilesCommand.Execute(null);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        model.NextCommand.Execute(null);
+        await Until(() => !model.IsBusy && (model.BackupDatabases.Count > 0 || model.Error is not null), "the files are read", 900);
+        _log.Write($"Files read in {watch.Elapsed.TotalSeconds:0.0} s; databases {string.Join(", ", model.BackupDatabases)}; problems {model.FilesProblems ?? "none"}");
+        Check(model.Error is null, "the files are read: " + model.Error);
+        await Snapshot(window, "files-1-read");
+        // one database: Read the files goes on to its restore points; several: choose one, then Next
+        if (model.Step == DatabaseStep.BackupFiles)
+        {
+            if (model.SelectedBackupDatabase is null && model.BackupDatabases.Count > 0) model.SelectedBackupDatabase = model.BackupDatabases[0];
+            model.NextCommand.Execute(null);
+        }
+
+        await Until(() => model.Step == DatabaseStep.RestorePoint && model.Picker.SelectedPoint is not null, "a restore point of the files", 60);
+        FastRestore.Core.Backups.RestorePoint point = model.Picker.SelectedPoint!.Point;
+        _log.Write($"Point {point.Kind} {point.FinishDate:yyyy-MM-dd HH:mm:ss}, restorable {point.IsRestorable}: {string.Join(", ", point.Files)}");
+        Check(point.IsRestorable, "the latest point is restorable: " + point.Describe());
+        await Snapshot(window, "files-2-point");
+
+        model.NextCommand.Execute(null);
+        await Until(() => !model.IsBusy && (model.Tables.Count > 0 || model.Error is not null), "the tables of the files are listed", 900);
+        Check(model.Error is null, "the tables are listed: " + model.Error);
+        string[] picks = { "dbo.region", "dbo.nation" };
+        foreach (TableItem table in model.Tables.Where(t => picks.Contains(t.FullName))) table.IsPicked = true;
+        Check(model.PickedCount == picks.Length, $"{picks.Length} tables picked of {model.Tables.Count}");
+        await Snapshot(window, "files-3-tables");
+
+        model.RestoreCommand.Execute(null);
+        await Until(() => model.Step == DatabaseStep.Targets && !model.IsBusy && !model.Target.IsLoading && model.Targets.All(t => t.TargetName.Length > 0), "the target names are checked", 60);
+        _log.Write($"Target {model.Target.Target?.Server} / {model.Target.Target?.Database}");
+        model.Suffix = "_files_live";
+        await Until(() => !model.IsBusy && model.Targets.All(t => t.TargetName.EndsWith("_files_live")), "the names follow the suffix", 60);
+        await Task.Delay(500);
+        if (model.Targets.Any(t => t.CanOverwrite && !t.Overwrite)) model.ToggleOverwriteAllCommand.Execute(null);
+        await Task.Delay(300);
+        Check(model.CanGoNext, "ready to restore: " + model.TargetsSummary);
+        await Snapshot(window, "files-4-targets");
+
+        model.NextCommand.Execute(null);
+        await Until(() => model.Finished, "the restore ends", 900);
+        foreach (RunItem run in model.Runs)
+        {
+            Restored.Add($"{run.Target.Schema}|{run.Target.Name}|{run.Target.TargetDatabase}|{run.Target.TargetSchema}|{run.Target.TargetName}|{run.State}|{run.Status}");
+            Check(run.State == RunState.Done, $"{run.Title}: {run.State} {run.Status}");
+        }
+
+        await Snapshot(window, "files-5-done");
         window.Close();
     }
 

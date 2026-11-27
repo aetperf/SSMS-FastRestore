@@ -17,13 +17,17 @@ internal sealed class BackupSession : IDisposable
     private readonly AdbcDatabase _database;
 
     public BackupSession(string driverPath, string license, string directory, string files, string? restorePoint, string? indexDirectory = null)
+        : this(driverPath, Options(license, directory, files, restorePoint, indexDirectory))
+    {
+    }
+
+    public BackupSession(string driverPath, Dictionary<string, string> options)
     {
         if (!File.Exists(driverPath)) throw new ArgumentException($"Driver not found: {driverPath}");
 
         // The driver's own directory first for anything it loads next to it.
         SetDllDirectory(Path.GetDirectoryName(Path.GetFullPath(driverPath)));
         _driver = CAdbcDriverImporter.Load(Path.GetFullPath(driverPath));
-        Dictionary<string, string> options = Options(license, directory, files, restorePoint, indexDirectory);
         try
         {
             _database = _driver.Open(options);
@@ -49,6 +53,22 @@ internal sealed class BackupSession : IDisposable
             ["arpeio.adbc.license_file"] = license,
         };
         if (!string.IsNullOrWhiteSpace(restorePoint)) options["adbc.arpemsbackup.restore_point"] = restorePoint!;
+        if (!string.IsNullOrWhiteSpace(indexDirectory)) options["adbc.arpemsbackup.index_dir"] = indexDirectory!;
+        return options;
+    }
+
+    /// <summary>
+    /// The options that list the backup sets of files the user picked, in any directories (driver 0.7.0+,
+    /// <c>adbc.arpemsbackup.open=sets</c>): the files are read and their index saved when they have none.
+    /// </summary>
+    public static Dictionary<string, string> SetsOptions(string license, IEnumerable<string> paths, string? indexDirectory = null)
+    {
+        var options = new Dictionary<string, string>
+        {
+            ["adbc.arpemsbackup.path"] = string.Join(";", paths),
+            ["adbc.arpemsbackup.open"] = "sets",
+            ["arpeio.adbc.license_file"] = license,
+        };
         if (!string.IsNullOrWhiteSpace(indexDirectory)) options["adbc.arpemsbackup.index_dir"] = indexDirectory!;
         return options;
     }

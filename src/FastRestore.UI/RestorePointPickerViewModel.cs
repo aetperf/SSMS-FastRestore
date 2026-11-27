@@ -22,8 +22,8 @@ public sealed class RestorePointPickerViewModel : ObservableObject
     {
         get
         {
-            if (_points.Count == 0) return "No full or differential backup of this database in msdb.";
-            return $"{_points.Count(p => p.IsRestorable)} restorable point(s) out of {_points.Count} backup(s) in msdb. ■ full, ● differential.";
+            if (_points.Count == 0) return $"No full or differential backup of this database in {_origin}.";
+            return $"{_points.Count(p => p.IsRestorable)} restorable point(s) out of {_points.Count} backup(s) in {_origin}. ■ full, ● differential.";
         }
     }
 
@@ -56,8 +56,12 @@ public sealed class RestorePointPickerViewModel : ObservableObject
     }
 
     /// <summary>Shows the points and selects the most recent restorable one.</summary>
-    public void Load(IReadOnlyList<RestorePoint> points)
+    private string _origin = "msdb";
+
+    /// <param name="origin">Where the backups come from, in the summary: <c>msdb</c>, or <c>the files</c> picked.</param>
+    public void Load(IReadOnlyList<RestorePoint> points, string origin = "msdb")
     {
+        _origin = origin;
         _points = points;
         Days = RestoreCalendar.ByDay(points);
         Raise(nameof(PointsSummary));

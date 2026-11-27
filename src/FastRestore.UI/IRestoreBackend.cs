@@ -27,6 +27,26 @@ public interface IRestoreBackend
 
     Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken);
 
+    // ---- Backup files the user picks (the Databases folder: FastRestore Tables from BackupSet...) ----
+
+    /// <summary>Where the user picks them (Tools › Options).</summary>
+    BackupFileBrowser FileBrowser { get; }
+
+    /// <summary>The backup sets of the files, read by the backup driver (0.7.0+): the first read of files with no index indexes them.</summary>
+    Task<SetsResult> ListBackupSetsAsync(IReadOnlyList<string> files, IProgress<IndexProgress>? progress, CancellationToken cancellationToken);
+
+    /// <summary>What this machine sees of a backup file, for the restore points of the files picked.</summary>
+    BackupFileState FileState(string path);
+
+    /// <summary>The database of the backups picked becomes the source: the default target, the guard against the source table.</summary>
+    void UseSourceDatabase(string database);
+
+    /// <summary>The drives of the SQL Server (SqlServer browser).</summary>
+    Task<IReadOnlyList<string>> ServerDrivesAsync(CancellationToken cancellationToken);
+
+    /// <summary>The folders and files of a directory of the SQL Server.</summary>
+    Task<IReadOnlyList<ServerFileEntry>> ServerDirectoryAsync(string path, CancellationToken cancellationToken);
+
     // ---- The source's live table ----
 
     /// <summary>Rows of the live table (heap or clustered index), to choose the parallel method; null when unknown.</summary>

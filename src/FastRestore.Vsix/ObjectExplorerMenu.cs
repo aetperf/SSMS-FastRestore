@@ -28,6 +28,7 @@ internal sealed class ObjectExplorerMenu
     private readonly SsmsApi _ssms;
     private readonly object _objectExplorer;
     private readonly OutputLog _log;
+    private readonly HashSet<string> _unknownLogged = new(StringComparer.Ordinal);
     private TreeView? _tree;
 
     public ObjectExplorerMenu(AsyncPackage package, SsmsApi ssms, object objectExplorer, OutputLog log)
@@ -73,14 +74,21 @@ internal sealed class ObjectExplorerMenu
             if (nodes.Count != 1) return;
 
             object selected = nodes[0];
-            ObjectExplorerNode node = ObjectExplorerNode.FromNavigationContext(_ssms.GetNavigationContext(selected));
+            string context = _ssms.GetNavigationContext(selected) ?? string.Empty;
+            ObjectExplorerNode node = ObjectExplorerNode.FromNavigationContext(context);
             string? text = node.Kind switch
             {
                 NodeKind.Table => "FastRestore Table from Backups...",
                 NodeKind.Database => "FastRestore Tables from Backups...",
+                NodeKind.Databases => "FastRestore Tables from BackupSet...",
                 _ => null,
             };
-            if (text is null) return;
+            if (text is null)
+            {
+                // the nodes without the entry, once each: what a node SSMS names differently is called
+                if (_unknownLogged.Count < 50 && _unknownLogged.Add(context)) _log.Write($"Object Explorer node without FastRestore entry: {context}");
+                return;
+            }
 
             var item = new ToolStripMenuItem(text)
             {
@@ -160,7 +168,8 @@ internal sealed class ObjectExplorerMenu
             options.LoadFromUnifiedSettings(_package, _log);
 #endif
             var backend = new RestoreBackend(node, connection, options, _package, _log, _ssms.Version);
-            System.Windows.Window window = node.Kind == NodeKind.Database
+            // a database: its backups in msdb; the Databases folder: backup files the user picks
+            System.Windows.Window window = node.Kind is NodeKind.Database or NodeKind.Databases
                 ? new DatabaseRestoreWindow(new DatabaseRestoreViewModel(backend, node))
                 : new RestoreWizardWindow(new RestoreWizardViewModel(backend, node));
 

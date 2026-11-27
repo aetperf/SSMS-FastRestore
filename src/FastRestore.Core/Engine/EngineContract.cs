@@ -88,6 +88,67 @@ public sealed class TablesResult
     public static TablesResult FromJson(string json) => Json.Read<TablesResult>(json);
 }
 
+/// <summary>
+/// <c>FastRestore.Engine.exe sets</c>: the backup sets of backup files the user picked (driver 0.7.0+,
+/// <c>adbc.arpemsbackup.open=sets</c>, <c>arpemsbackup.backup_sets</c>): what <c>RESTORE HEADERONLY</c> tells, without SQL Server.
+/// </summary>
+[DataContract]
+public sealed class SetsResult
+{
+    [DataMember(Name = "v", Order = 0)]
+    public int Version { get; set; } = SchemaResult.CurrentVersion;
+
+    [DataMember(Name = "ok", Order = 1)]
+    public bool Ok { get; set; }
+
+    [DataMember(Name = "error", Order = 2, EmitDefaultValue = false)]
+    public string? Error { get; set; }
+
+    [DataMember(Name = "sets", Order = 3, EmitDefaultValue = false)]
+    public BackupSetRow[]? Sets { get; set; }
+
+    /// <summary>The driver cannot list the sets of files (older than 0.7.0): FastTransfer must be updated.</summary>
+    [DataMember(Name = "needsNewerDriver", Order = 4, EmitDefaultValue = false)]
+    public bool NeedsNewerDriver { get; set; }
+
+    public string ToJson() => Json.Write(this);
+
+    public static SetsResult FromJson(string json) => Json.Read<SetsResult>(json);
+}
+
+/// <summary>A row of <c>arpemsbackup.backup_sets</c>: a backup set of a media set, or a problem (files that cannot be read).</summary>
+[DataContract]
+public sealed class BackupSetRow
+{
+    /// <summary>1, 2... in the order listed; 0 for a problem.</summary>
+    [DataMember(Name = "mediaSet", Order = 0)] public int MediaSet { get; set; }
+    [DataMember(Name = "mediaSetId", Order = 1, EmitDefaultValue = false)] public string? MediaSetId { get; set; }
+    [DataMember(Name = "familyCount", Order = 2, EmitDefaultValue = false)] public int? FamilyCount { get; set; }
+
+    /// <summary>The files of the media set, full paths joined by <c>;</c>.</summary>
+    [DataMember(Name = "files", Order = 3, EmitDefaultValue = false)] public string? Files { get; set; }
+
+    /// <summary>The set in its media (<c>RESTORE HEADERONLY</c> Position); null for a media set with no set or a problem.</summary>
+    [DataMember(Name = "position", Order = 4, EmitDefaultValue = false)] public int? Position { get; set; }
+
+    /// <summary><c>full</c>, <c>copy-only full</c>, <c>differential</c>, <c>copy-only differential</c>, <c>log</c>...</summary>
+    [DataMember(Name = "kind", Order = 5, EmitDefaultValue = false)] public string? Kind { get; set; }
+    [DataMember(Name = "usable", Order = 6, EmitDefaultValue = false)] public bool Usable { get; set; }
+    [DataMember(Name = "complete", Order = 7, EmitDefaultValue = false)] public bool Complete { get; set; }
+    [DataMember(Name = "backupSetGuid", Order = 8, EmitDefaultValue = false)] public string? BackupSetGuid { get; set; }
+    [DataMember(Name = "differentialBaseGuid", Order = 9, EmitDefaultValue = false)] public string? DifferentialBaseGuid { get; set; }
+    [DataMember(Name = "familyGuid", Order = 10, EmitDefaultValue = false)] public string? FamilyGuid { get; set; }
+    [DataMember(Name = "databaseName", Order = 11, EmitDefaultValue = false)] public string? DatabaseName { get; set; }
+    [DataMember(Name = "serverName", Order = 12, EmitDefaultValue = false)] public string? ServerName { get; set; }
+
+    /// <summary><c>yyyy-MM-dd HH:mm:ss</c>, local time of the server that took the backup.</summary>
+    [DataMember(Name = "startDate", Order = 13, EmitDefaultValue = false)] public string? StartDate { get; set; }
+    [DataMember(Name = "finishDate", Order = 14, EmitDefaultValue = false)] public string? FinishDate { get; set; }
+    [DataMember(Name = "softwareVersion", Order = 15, EmitDefaultValue = false)] public string? SoftwareVersion { get; set; }
+    [DataMember(Name = "absentFiles", Order = 16, EmitDefaultValue = false)] public int AbsentFiles { get; set; }
+    [DataMember(Name = "problem", Order = 17, EmitDefaultValue = false)] public string? Problem { get; set; }
+}
+
 /// <summary>A user table of the backup with <c>sp_spaceused</c>'s figures (8 KB pages) and its columns in order.</summary>
 [DataContract]
 public sealed class BackupTable

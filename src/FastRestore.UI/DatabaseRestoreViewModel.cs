@@ -22,6 +22,9 @@ namespace FastRestore.UI;
 public enum DatabaseStep
 {
     Setup,
+
+    /// <summary>The Databases folder: the backup files the user picks (FastRestore Tables from BackupSet...).</summary>
+    BackupFiles,
     RestorePoint,
     Tables,
     Targets,
@@ -108,7 +111,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     public const int DefaultParallelTables = 4;
 
     private readonly IRestoreBackend _backend;
-    private readonly ObjectExplorerNode _node;
+
+    /// <summary>The database node; for backup files picked (the Databases folder), its database once chosen.</summary>
+    private ObjectExplorerNode _node;
+    private BackupFileSets? _fileSets; /* the sets of the files picked, read */
+    private string? _selectedBackupDatabase;
+    private string? _filesProblems;
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _run;
@@ -161,6 +169,9 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         OpenOptionsCommand = new RelayCommand(() => _backend.OpenOptions());
         CopyErrorCommand = new RelayCommand(() => Copy(Error), () => !string.IsNullOrEmpty(Error));
         CopyWarningCommand = new RelayCommand(() => Copy(TablesWarning), () => !string.IsNullOrEmpty(TablesWarning));
+        AddFilesCommand = new RelayCommand(AddFiles, () => !IsBusy);
+        RemoveFileCommand = new RelayCommand(RemoveFile, () => !IsBusy && SelectedBackupFile is not null);
+        ClearFilesCommand = new RelayCommand(ClearFiles, () => !IsBusy && BackupFilePaths.Count > 0);
         Picker.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(RestorePointPickerViewModel.SelectedPoint)) RaiseNavigation();
@@ -208,9 +219,142 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     public RelayCommand OpenTrialCommand { get; }
     public RelayCommand OpenOptionsCommand { get; }
 
-    public string Title => $"Restore tables of {_node.Database} from backup";
+    public string Title => !FromFiles ? $"Restore tables of {_node.Database} from backup"
+        : _node.Database is null ? "Restore tables from backup files"
+        : $"Restore tables of {_node.Database} from backup files";
 
     public string Source => _node.ToString();
+
+    // ---- Backup files the user picks (the Databases folder) ----
+
+    /// <summary>Opened on the Databases folder: the backups are files the user picks, not the history of msdb.</summary>
+    public bool FromFiles => _node.Kind == NodeKind.Databases;
+
+    public RelayCommand AddFilesCommand { get; }
+    public RelayCommand RemoveFileCommand { get; }
+    public RelayCommand ClearFilesCommand { get; }
+
+    /// <summary>Asks the user for backup files (the window: the Windows dialog or the SQL Server browser); null when cancelled.</summary>
+    public Func<IReadOnlyList<string>?>? PickFiles { get; set; }
+
+    /// <summary>The option: where the files are picked.</summary>
+    public BackupFileBrowser FileBrowser => _backend.FileBrowser;
+
+    /// <summary>A browser of the SQL Server's disks, for <see cref="PickFiles"/>.</summary>
+    public ServerFileBrowserViewModel NewServerBrowser() => new(_backend, _lifetime.Token);
+
+    public ObservableCollection<string> BackupFilePaths { get; } = new();
+
+    private string? _selectedBackupFile;
+
+    public string? SelectedBackupFile
+    {
+        get => _selectedBackupFile;
+        set
+        {
+            if (Set(ref _selectedBackupFile, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>The databases with a full or a differential backup in the files read: one to choose when there are several.</summary>
+    public ObservableCollection<string> BackupDatabases { get; } = new();
+
+    public bool ShowBackupDatabases => BackupDatabases.Count > 1;
+
+    public string? SelectedBackupDatabase
+    {
+        get => _selectedBackupDatabase;
+        set
+        {
+            if (Set(ref _selectedBackupDatabase, value)) RaiseNavigation();
+        }
+    }
+
+    /// <summary>Files that cannot be read (no backup, a backup striped over files not all given), one per line.</summary>
+    public string? FilesProblems { get => _filesProblems; private set => Set(ref _filesProblems, value); }
+
+    private void AddFiles()
+    {
+        IReadOnlyList<string>? picked = PickFiles?.Invoke();
+        if (picked is null) return;
+        foreach (string path in picked)
+            if (!BackupFilePaths.Contains(path, StringComparer.OrdinalIgnoreCase)) BackupFilePaths.Add(path);
+        FilesChanged();
+    }
+
+    private void RemoveFile()
+    {
+        if (SelectedBackupFile is string path) BackupFilePaths.Remove(path);
+        FilesChanged();
+    }
+
+    private void ClearFiles()
+    {
+        BackupFilePaths.Clear();
+        FilesChanged();
+    }
+
+    /// <summary>Other files: read them again on Next.</summary>
+    private void FilesChanged()
+    {
+        _fileSets = null;
+        BackupDatabases.Clear();
+        SelectedBackupDatabase = null;
+        FilesProblems = null;
+        Error = null;
+        Raise(nameof(ShowBackupDatabases));
+        RaiseNavigation();
+    }
+
+    /// <summary>
+    /// Next on the files: their backup sets read by the driver (a first read indexes them), the database chosen (asked when
+    /// there are several), its restore points planned as from msdb's history.
+    /// </summary>
+    private async Task ReadBackupFilesAsync()
+    {
+        if (_fileSets is null)
+        {
+            BackupFileSets? read = null;
+            List<string> files = BackupFilePaths.ToList();
+            bool completed = await RunBusyAsync("Reading the backup files (a first read indexes them: up to minutes for a large compressed backup)...", async (ct, progress) =>
+            {
+                SetsResult result = await _backend.ListBackupSetsAsync(files, progress, ct);
+                if (!result.Ok)
+                {
+                    NeedsOptions = result.NeedsNewerDriver;
+                    Error = result.Error;
+                    return;
+                }
+
+                read = BackupFileSets.From(result.Sets ?? Array.Empty<BackupSetRow>());
+            });
+            if (!completed || read is null) return;
+            _fileSets = read;
+            RaiseNavigation();
+            FilesProblems =read.Problems.Count > 0 ? string.Join(Environment.NewLine, read.Problems) : null;
+            BackupDatabases.Clear();
+            foreach (string database in read.Databases) BackupDatabases.Add(database);
+            Raise(nameof(ShowBackupDatabases));
+            if (BackupDatabases.Count == 0)
+            {
+                Error = "No full or differential database backup in these files.";
+                return;
+            }
+
+            // several databases: the user chooses, then Next again
+            SelectedBackupDatabase = BackupDatabases.Count == 1 ? BackupDatabases[0] : null;
+            if (SelectedBackupDatabase is null) return;
+        }
+
+        if (SelectedBackupDatabase is not string chosen) return;
+        _node = _node.WithDatabase(chosen);
+        _backend.UseSourceDatabase(chosen);
+        Raise(nameof(Title));
+        Raise(nameof(Source));
+        Raise(nameof(DatabaseName));
+        Picker.Load(RestorePointPlanner.Plan(_fileSets.Sets, _fileSets.Families, _backend.FileState, chosen, null), "the files");
+        Step = DatabaseStep.RestorePoint;
+    }
 
     public string DatabaseName => _node.Database ?? string.Empty;
 
@@ -444,10 +588,11 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     // ---- Navigation ----
 
     /// <summary>Back works at the end too: from the results to the names, checked again.</summary>
-    public bool CanGoBack => !IsBusy && !IsRunning && (Step is DatabaseStep.Tables or DatabaseStep.Targets || (Step == DatabaseStep.Run && Finished));
+    public bool CanGoBack => !IsBusy && !IsRunning && (Step is DatabaseStep.Tables or DatabaseStep.Targets || (Step == DatabaseStep.RestorePoint && FromFiles) || (Step == DatabaseStep.Run && Finished));
 
     public bool CanGoNext => !IsBusy && !IsRunning && Step switch
     {
+        DatabaseStep.BackupFiles => BackupFilePaths.Count > 0 && (_fileSets is null || SelectedBackupDatabase is not null),
         DatabaseStep.RestorePoint => Picker.SelectedPoint?.IsRestorable == true,
         DatabaseStep.Targets => Targets.Count > 0 && Targets.All(t => t.IsReady) && SuffixProblem is null && ParallelTables is not null && Target.Target is not null && !Target.IsLoading,
         DatabaseStep.Run => Finished,
@@ -461,6 +606,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     {
         DatabaseStep.Targets => $"Restore {Targets.Count} table(s)",
         DatabaseStep.Run => "Close",
+        DatabaseStep.BackupFiles when _fileSets is null => "Read the files >",
         _ => "Next >",
     };
 
@@ -470,6 +616,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         if (SetupProblem is not null)
         {
             Step = DatabaseStep.Setup;
+            return;
+        }
+
+        if (FromFiles)
+        {
+            Step = DatabaseStep.BackupFiles;
             return;
         }
 
@@ -500,6 +652,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         Error = null;
         Step = Step switch
         {
+            DatabaseStep.RestorePoint when FromFiles => DatabaseStep.BackupFiles,
             DatabaseStep.Tables => DatabaseStep.RestorePoint,
             DatabaseStep.Targets => DatabaseStep.Tables,
             DatabaseStep.Run => DatabaseStep.Targets,
@@ -519,6 +672,9 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         Error = null;
         switch (Step)
         {
+            case DatabaseStep.BackupFiles:
+                await ReadBackupFilesAsync();
+                break;
             case DatabaseStep.RestorePoint:
                 Step = DatabaseStep.Tables;
                 await LoadTablesAsync();

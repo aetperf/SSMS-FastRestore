@@ -1,0 +1,67 @@
+<Window x:Class="FastRestore.UI.ServerFileBrowserWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
+    xmlns:local="clr-namespace:FastRestore.UI"
+    Title="Locate backup files on the SQL Server"
+    Width="720" Height="520" MinWidth="480" MinHeight="320"
+    WindowStartupLocation="CenterOwner"
+    ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
+    Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}"
+    Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}">
+
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/FastRestore.UI;component/Theme.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <local:VisibleWhenConverter x:Key="VisibleWhen" />
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <!-- The disks of the SQL Server, read through its connection: drives, folders, backup files (several can be picked). -->
+  <DockPanel Margin="16">
+    <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8">
+      <Run Text="Disks of" /> <Run Text="{Binding Server, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=". FastTransfer reads the files from this machine: their paths must be valid here too (a local server, or a share)." />
+    </TextBlock>
+
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+      <Button DockPanel.Dock="Left" Content="↑" ToolTip="Up" Command="{Binding UpCommand}" MinWidth="32" Margin="0,0,6,0" Style="{StaticResource FR.Button}"
+              AutomationProperties.Name="Up" />
+      <Button DockPanel.Dock="Right" Content="Go" Command="{Binding GoCommand}" MinWidth="50" Margin="6,0,0,0" Style="{StaticResource FR.Button}" />
+      <TextBox x:Name="PathBox" Text="{Binding Path, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FR.TextBox}" VerticalContentAlignment="Center"
+               KeyDown="OnPathKeyDown" AutomationProperties.Name="Folder" />
+    </DockPanel>
+
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+      <CheckBox DockPanel.Dock="Left" Content="All files" IsChecked="{Binding AllFiles, Mode=TwoWay}" VerticalAlignment="Center"
+                Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}"
+                ToolTip="Backup files only: .bak, .dif, .diff, .trn, .log, .tlog" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="OkButton" Content="OK" Click="OnOk" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Style="{StaticResource FR.AccentButton}" />
+        <Button Content="Cancel" IsCancel="True" MinWidth="80" Style="{StaticResource FR.Button}" />
+      </StackPanel>
+    </DockPanel>
+
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Error}" Foreground="{StaticResource FR.Failed}" TextWrapping="Wrap" Margin="0,8,0,0"
+               Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
+
+    <ListBox x:Name="FileList" ItemsSource="{Binding Items}" SelectionMode="Extended" Style="{StaticResource FR.ListBox}" HorizontalContentAlignment="Stretch"
+             MouseDoubleClick="OnDoubleClick" KeyDown="OnListKeyDown" AutomationProperties.Name="Folders and files">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <Grid Margin="2,1">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="22" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="100" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Icon}" />
+            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="2" Text="{Binding SizeText}" HorizontalAlignment="Right" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </DockPanel>
+</Window>
