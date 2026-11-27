@@ -136,6 +136,9 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     private bool _finished;
     private string? _runSummary;
     private bool _showFiles;
+    private readonly Stopwatch _runClock = new();
+    private DispatcherTimer? _runTimer;
+    private string? _summaryText;
 
     public DatabaseRestoreViewModel(IRestoreBackend backend, ObjectExplorerNode node)
     {
@@ -152,6 +155,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         ToggleOverwriteAllCommand = new RelayCommand(ToggleOverwriteAll);
         RestoreCommand = new RelayCommand(() => _ = GoToTargetsAsync(), () => PickedCount > 0 && !IsBusy && VersionProblem is null);
         CancelRunCommand = new RelayCommand(() => _run?.Cancel(), () => IsRunning);
+        CopySummaryCommand = new RelayCommand(() => Copy(_summaryText), () => Finished && _summaryText is not null);
+        AboutCommand = new RelayCommand(() => ShowAbout?.Invoke(_backend.About()));
         OpenTrialCommand = new RelayCommand(() => Open(FastTransferInstallation.TrialUrl));
         OpenOptionsCommand = new RelayCommand(() => _backend.OpenOptions());
         CopyErrorCommand = new RelayCommand(() => Copy(Error), () => !string.IsNullOrEmpty(Error));
@@ -192,6 +197,14 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     public RelayCommand ToggleOverwriteAllCommand { get; }
     public RelayCommand RestoreCommand { get; }
     public RelayCommand CancelRunCommand { get; }
+
+    /// <summary>Copies the summary of the run (markdown, for a ticket or a mail); the same text is in Output › FastRestore.</summary>
+    public RelayCommand CopySummaryCommand { get; }
+
+    /// <summary>Opens About SSMS FastRestore (set by the window: <see cref="ShowAbout"/>).</summary>
+    public RelayCommand AboutCommand { get; }
+
+    public Action<FastRestore.Core.AboutInfo>? ShowAbout { get; set; }
     public RelayCommand OpenTrialCommand { get; }
     public RelayCommand OpenOptionsCommand { get; }
 
@@ -686,8 +699,15 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
         _run = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken ct = _run.Token;
+        _summaryText = null;
+        DateTime started = DateTime.Now;
+        _runClock.Restart();
         IsRunning = true;
         UpdateRunSummary();
+
+        // The time of the run in the header, every second.
+        _runTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => UpdateRunSummary(), _dispatcher);
+        _runTimer.Start();
         using var gate = new SemaphoreSlim(parallel);
         try
         {
@@ -699,7 +719,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
                 }
                 catch (OperationCanceledException)
                 {
-                    Finish(run, RunState.Cancelled, "Cancelled");
+                    Finish(run, RunState.Cancelled);
                     return;
                 }
 
@@ -715,17 +735,37 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }
         finally
         {
+            _runClock.Stop();
+            _runTimer.Stop();
+            _runTimer = null;
+            List<TableRestoreResult> results = Results();
+            _summaryText = RestoreSummary.Markdown(
+                $"FastRestore: {results.Count} table(s) of {_node.Database}, {point.Kind.ToString().ToLowerInvariant()} backup of {point.FinishDate:yyyy-MM-dd HH:mm:ss}",
+                new[]
+                {
+                    $"Source: {_backend.Source.Server} / {_node.Database}; backup files: {string.Join(", ", point.Files)}",
+                    $"Into: {destination}, {parallel} table(s) at a time",
+                    $"Run: {started:yyyy-MM-dd HH:mm:ss} to {DateTime.Now:HH:mm:ss}; FastTransfer logs: {_backend.LogDirectory}",
+                },
+                results,
+                _runClock.Elapsed);
+            _backend.Report(_summaryText);
             IsRunning = false;
             Finished = true;
             UpdateRunSummary();
         }
     }
 
+    /// <summary>The result of each table, in the order of the list; a table without one (cannot happen) counts as cancelled.</summary>
+    private List<TableRestoreResult> Results() =>
+        Runs.Select(r => r.Result ?? new TableRestoreResult { Source = $"{r.Target.Schema}.{r.Target.Name}", State = TableRestoreState.Cancelled }).ToList();
+
     private async Task RestoreOneAsync(RunItem run, RestorePoint point, RestoreTarget destination, int parallel, CancellationToken ct)
     {
         TargetItem target = run.Target;
         BackupTable table = target.Table.Table;
         bool created = false;
+        run.Start();
         run.State = RunState.Running;
         run.Status = "Creating the table";
         string runId = FastTransferCommand.NewRunId();
@@ -800,16 +840,16 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
             if (exitCode != 0) throw new InvalidOperationException($"FastTransfer failed (exit code {exitCode}).");
 
             created = false;
-            Finish(run, RunState.Done, $"✔ {table.Rows:N0} rows restored{storage}");
+            Finish(run, RunState.Done, note: storage);
         }
         catch (OperationCanceledException)
         {
-            Finish(run, RunState.Cancelled, "Cancelled");
+            Finish(run, RunState.Cancelled);
         }
         catch (Exception ex)
         {
             run.Append(ex.Message);
-            Finish(run, RunState.Failed, "✖ " + ex.Message);
+            Finish(run, RunState.Failed, ex.Message);
         }
         finally
         {
@@ -828,8 +868,16 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }
     }
 
-    private void Finish(RunItem run, RunState state, string status)
+    /// <summary>Ends a table: its result at once (the clock stopped), its state and status on the UI thread.</summary>
+    private void Finish(RunItem run, RunState state, string? error = null, string? note = null)
     {
+        TableRestoreResult result = run.End(state, error);
+        string status = state switch
+        {
+            RunState.Done => RestoreSummary.Restored(result, note),
+            RunState.Failed => "✖ " + error,
+            _ => "Cancelled",
+        };
         _dispatcher.BeginInvoke((Action)(() =>
         {
             run.State = state;
@@ -840,12 +888,22 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }));
     }
 
+    /// <summary>While it runs: how many tables are done and the time; at the end: the totals and the throughputs.</summary>
     private void UpdateRunSummary()
     {
-        int done = Runs.Count(r => r.State == RunState.Done);
-        int failed = Runs.Count(r => r.IsFailed);
-        int running = Runs.Count(r => r.IsRunning);
-        RunSummary = $"{done} of {Runs.Count} restored" + (failed > 0 ? $", {failed} failed or cancelled" : string.Empty) + (running > 0 ? $", {running} running" : string.Empty);
+        if (!IsRunning && _summaryText is not null)
+        {
+            RunSummary = RestoreSummary.Totals(Results(), _runClock.Elapsed);
+        }
+        else
+        {
+            int done = Runs.Count(r => r.State == RunState.Done);
+            int failed = Runs.Count(r => r.IsFailed);
+            int running = Runs.Count(r => r.IsRunning);
+            RunSummary = $"{done} of {Runs.Count} restored" + (failed > 0 ? $", {failed} failed or cancelled" : string.Empty) + (running > 0 ? $", {running} running" : string.Empty) +
+                         " · " + RestoreSummary.Duration(_runClock.Elapsed);
+        }
+
         Raise(nameof(RunsDone));
     }
 

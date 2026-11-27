@@ -107,6 +107,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
     private bool _finished;
     private string? _runStatus;
     private string? _logFile;
+    private string? _summaryText;
 
     public RestoreWizardViewModel(IRestoreBackend backend, ObjectExplorerNode node)
     {
@@ -126,19 +127,11 @@ public sealed class RestoreWizardViewModel : ObservableObject
         BackCommand = new RelayCommand(Back, () => CanGoBack);
         NextCommand = new RelayCommand(() => _ = NextAsync(), () => CanGoNext);
         CancelRunCommand = new RelayCommand(() => _run?.Cancel(), () => IsRunning);
+        CopySummaryCommand = new RelayCommand(() => CopyText(_summaryText), () => Finished && _summaryText is not null);
+        AboutCommand = new RelayCommand(() => ShowAbout?.Invoke(_backend.About()));
         OpenTrialCommand = new RelayCommand(() => Open(FastTransferInstallation.TrialUrl));
         OpenOptionsCommand = new RelayCommand(() => _backend.OpenOptions());
-        CopyErrorCommand = new RelayCommand(() =>
-        {
-            try
-            {
-                if (!string.IsNullOrEmpty(Error)) Clipboard.SetText(Error);
-            }
-            catch (Exception)
-            {
-                // The clipboard can be held by another program: the text stays selectable.
-            }
-        }, () => !string.IsNullOrEmpty(Error));
+        CopyErrorCommand = new RelayCommand(() => CopyText(Error), () => !string.IsNullOrEmpty(Error));
         CopyScriptCommand = new RelayCommand(CopyScript, () => Ddl is not null && Command is not null);
         OpenLogCommand = new RelayCommand(() => { if (_logFile is not null) Open(_logFile); }, () => _logFile is not null && File.Exists(_logFile));
         Busy.PropertyChanged += (_, e) =>
@@ -163,6 +156,14 @@ public sealed class RestoreWizardViewModel : ObservableObject
     public RelayCommand NextCommand { get; }
 
     public RelayCommand CancelRunCommand { get; }
+
+    /// <summary>Copies the summary of the run (markdown, for a ticket or a mail); the same text is in Output › FastRestore.</summary>
+    public RelayCommand CopySummaryCommand { get; }
+
+    /// <summary>Opens About SSMS FastRestore (set by the window: <see cref="ShowAbout"/>).</summary>
+    public RelayCommand AboutCommand { get; }
+
+    public Action<AboutInfo>? ShowAbout { get; set; }
 
     public RelayCommand OpenTrialCommand { get; }
 
@@ -616,6 +617,16 @@ public sealed class RestoreWizardViewModel : ObservableObject
         IsRunning = true;
         bool created = false;
         _logFile = Path.Combine(_backend.LogDirectory, FastTransferCommand.LogFileName(request));
+        _summaryText = null;
+        var totals = new FastTransferTotals();
+        DateTime started = DateTime.Now;
+        var clock = Stopwatch.StartNew();
+        var result = new TableRestoreResult
+        {
+            Source = $"{_node.Schema}.{_node.Table}",
+            Target = $"[{_destination!.Database}].[{schema}].[{table}]",
+            State = TableRestoreState.Cancelled,
+        };
         try
         {
             Append($"Restoring {_node.Schema}.{_node.Table} from the {point.Kind.ToLowerInvariant()} backup of {point.Point.FinishDate:yyyy-MM-dd HH:mm:ss} into [{schema}].[{table}].");
@@ -634,12 +645,21 @@ public sealed class RestoreWizardViewModel : ObservableObject
             created = true;
 
             Append($"Running FastTransfer (log: {_logFile})...");
-            int exitCode = await _backend.RunFastTransferAsync(FastTransferCommand.Arguments(request), _logFile, Append, ct);
+            int exitCode = await _backend.RunFastTransferAsync(FastTransferCommand.Arguments(request), _logFile, line =>
+            {
+                totals.Observe(line);
+                Append(line);
+            }, ct);
             if (exitCode != 0) throw new InvalidOperationException($"FastTransfer failed (exit code {exitCode}).");
 
             created = false;
+            clock.Stop();
+            result.State = TableRestoreState.Done;
+            result.Rows = totals.Rows;
+            result.Elapsed = clock.Elapsed;
             string storage = _effectiveCompression == TableCompression.Columnstore ? " (clustered columnstore)" : string.Empty;
-            RunStatus = $"✔ [{schema}].[{table}] restored{storage}.";
+            string rows = result.Rows is long count ? $" · {count:N0} rows" : string.Empty;
+            RunStatus = $"✔ [{schema}].[{table}] restored{storage}{rows} · {RestoreSummary.Timing(result)}.";
             Append(RunStatus);
         }
         catch (OperationCanceledException)
@@ -649,6 +669,8 @@ public sealed class RestoreWizardViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            result.State = TableRestoreState.Failed;
+            result.Error = ex.Message;
             RunStatus = "✖ " + ex.Message;
             Append(RunStatus);
         }
@@ -667,6 +689,19 @@ public sealed class RestoreWizardViewModel : ObservableObject
                 }
             }
 
+            clock.Stop();
+            if (result.State != TableRestoreState.Done) result.Elapsed = clock.Elapsed;
+            _summaryText = RestoreSummary.Markdown(
+                $"FastRestore: {_node.Database}.{_node.Schema}.{_node.Table}, {point.Kind.ToLowerInvariant()} backup of {point.Point.FinishDate:yyyy-MM-dd HH:mm:ss}",
+                new[]
+                {
+                    $"Source: {_backend.Source.Server} / {_node.Database}; backup files: {string.Join(", ", point.Point.Files)}",
+                    $"Into: {_destination}",
+                    $"Run: {started:yyyy-MM-dd HH:mm:ss} to {DateTime.Now:HH:mm:ss}; FastTransfer log: {_logFile}",
+                },
+                new[] { result },
+                result.Elapsed);
+            _backend.Report(_summaryText);
             IsRunning = false;
             Finished = true;
         }
@@ -766,6 +801,19 @@ public sealed class RestoreWizardViewModel : ObservableObject
         catch (Exception)
         {
             // Nothing to do: the link is also shown as text.
+        }
+    }
+
+    private static void CopyText(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (Exception)
+        {
+            // The clipboard can be held by another program: the text stays selectable (and the summary is in Output).
         }
     }
 

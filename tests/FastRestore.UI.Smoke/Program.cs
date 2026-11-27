@@ -247,6 +247,23 @@ internal static partial class Program
         }
         Check(model.Runs.Single(r => r.Target.Name == "OrderLines").State == RunState.Failed, "OrderLines failed");
         Check(model.Runs.Single(r => r.Target.Name == "OrderLines").IsLogOpen, "the log of a failed table opens by itself");
+
+        // The summary: rows from FastTransfer's totals (else the statistics), time and throughputs per table, the totals,
+        // the markdown in Output and Copy summary.
+        RunItem customersRun = model.Runs.Single(r => r.Target.Name == "Customers");
+        RunItem ordersDone = model.Runs.Single(r => r.Target.Name == "Orders");
+        Check(customersRun.Result?.Rows == FakeBackend.CustomersRowsLoaded, "the rows of FastTransfer's 'Total rows' line");
+        Check(ordersDone.Result?.Rows == ordersDone.Target.Rows && ordersDone.Result.DataBytes == ordersDone.Target.Table.DataBytes, "without that line, the rows and size of the backup statistics");
+        Check(ordersDone.Result!.Elapsed > TimeSpan.FromMilliseconds(500) && ordersDone.Status.Contains(" rows/s · ≈ ") && ordersDone.Status.EndsWith("B/s"),
+            "a table restored shows its time and throughputs: " + ordersDone.Status);
+        Check(model.RunSummary.StartsWith("3 of 4 tables restored (1 failed) in ") && model.RunSummary.Contains("backup data ≈"), "the totals of the run: " + model.RunSummary);
+        lock (backend.Reports)
+        {
+            Check(backend.Reports.Count == 1 && backend.Reports[0].Contains("| Table") && backend.Reports[0].Contains("OrderLines: FastTransfer failed"), "the summary goes to Output › FastRestore");
+            if (backend.Reports.Count > 0) File.WriteAllText(Path.Combine(_output, $"db-summary-{_theme}.md"), backend.Reports[0]);
+        }
+
+        Check(model.CopySummaryCommand.CanExecute(null), "Copy summary at the end");
         // A long log opens on its tail; scrolled up by the user, it stays there as lines arrive; back at the bottom, it follows.
         RunItem ordersRun = model.Runs.First(r => r.Target.Name == "Orders");
         for (int i = 1; i <= 80; i++) ordersRun.Append($"INF line {i} of the FastTransfer log");
@@ -298,6 +315,26 @@ internal static partial class Program
         Check(Find<ListBox>(confirm, l => true).Items.Count == 3, "the tables are listed");
         await Snapshot(confirm, "db-6-confirm-overwrite");
         confirm.Close();
+
+        // About: the link under the logo asks the backend; the window lists the versions and FastTransfer, Copy
+        // diagnostics hides the user's folders and name.
+        Check(Find<TextBlock>(window, t => t.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any(h => h.Command == model.AboutCommand)) is not null, "an About link in the header");
+        FastRestore.Core.AboutInfo? asked = null;
+        model.ShowAbout = info => asked = info;
+        model.AboutCommand.Execute(null);
+        Check(asked?.ExtensionVersion == "0.2.0-smoke", "About asks the backend");
+        var about = new AboutWindow(asked!) { Owner = window };
+        about.Show();
+        await Task.Delay(200);
+        Check(Find<TextBox>(about, t => t.Text == "valid, signed by Architecture & Performance") is not null, "About shows the signature");
+        Check(Find<TextBlock>(about, t => t.Text.Contains("commercial components under a separate license")) is not null, "About states the commercial license of FastTransfer");
+        Check(Find<TextBlock>(about, t => t.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any(h => (h.Tag as string) == "https://fasttransfer.arpe.io")) is not null,
+            "About links to the FastTransfer website");
+        Check(about.Diagnostics.Contains(@"%USERPROFILE%\Tools\FT\FastTransfer.exe") && about.Diagnostics.Contains(": arpemsbackup_adbc_driver.dll (SHA-256 1a2b3c4d5e6f)") &&
+              !about.Diagnostics.Contains("smoke\\") && !about.Diagnostics.Contains("SalesDb") && !about.Diagnostics.Contains("SS2025"),
+            "the diagnostics have no server, database, user folder nor name");
+        await Snapshot(about, "about");
+        about.Close();
         window.Close();
     }
 
@@ -377,6 +414,9 @@ internal static partial class Program
         model.NextCommand.Execute(null);
         await Until(() => model.Finished, "the overwrite restore ends", 30);
         Check(confirmations == 1, "the overwrite was confirmed");
+        Check((model.RunStatus ?? string.Empty).StartsWith("✔ [Sales].[Orders_restore_") && System.Text.RegularExpressions.Regex.IsMatch(model.RunStatus!, @" · [\d.,]+ m?s\.$"), "the run status gives the time: " + model.RunStatus);
+        lock (backend.Reports) Check(backend.Reports.Count(r => r.Contains("Sales.Orders")) >= 1, "the table wizard writes its summary to Output");
+        Check(model.CopySummaryCommand.CanExecute(null), "Copy summary at the end of the table wizard");
         lock (backend.Sql)
         {
             Check(backend.Sql.Any(s => s.Contains("DROP TABLE [Sales].[Orders_restore_")), "the restored table was dropped first");

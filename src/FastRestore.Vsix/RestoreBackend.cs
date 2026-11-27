@@ -27,13 +27,17 @@ internal sealed class RestoreBackend : IRestoreBackend
     private readonly Package _package;
     private readonly OutputLog _log;
     private readonly string _engine;
+    private readonly string _ssmsVersion;
+    private readonly bool _allowUnsigned;
 
-    public RestoreBackend(ObjectExplorerNode node, NodeConnection? connection, OptionsPage options, Package package, OutputLog log)
+    public RestoreBackend(ObjectExplorerNode node, NodeConnection? connection, OptionsPage options, Package package, OutputLog log, string ssmsVersion)
     {
         _node = node;
         _connection = connection;
         _package = package;
         _log = log;
+        _ssmsVersion = ssmsVersion;
+        _allowUnsigned = options.AllowUnsignedFastTransfer;
         _engine = Path.Combine(Path.GetDirectoryName(typeof(RestoreBackend).Assembly.Location)!, "Engine", "FastRestore.Engine.exe");
         Source = new RestoreTarget(connection?.ServerName ?? node.Server ?? string.Empty, node.Database ?? string.Empty);
         LogDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FastRestore", "logs");
@@ -62,7 +66,83 @@ internal sealed class RestoreBackend : IRestoreBackend
 
     public string LogDirectory { get; }
 
+    /// <summary>On a line of its own under the time, so that the table of the summary stays aligned.</summary>
+    public void Report(string summary) => _log.Write("Restore summary:" + Environment.NewLine + summary.TrimEnd());
+
     private NodeConnection Connection => _connection ?? throw new InvalidOperationException("No connection.");
+
+    public AboutInfo About()
+    {
+        System.Reflection.Assembly assembly = typeof(RestoreBackend).Assembly;
+        string directory = Path.GetDirectoryName(assembly.Location)!;
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var info = new AboutInfo
+        {
+            ExtensionVersion = AboutInfo.WithoutBuild(
+                (Attribute.GetCustomAttribute(assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute)) as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion
+                ?? assembly.GetName().Version?.ToString() ?? "?"),
+            PackageVersion = AboutInfo.ManifestVersion(ReadOrNull(Path.Combine(directory, "extension.vsixmanifest"))),
+#if SSMS20
+            Build = "SSMS 20",
+#else
+            Build = "SSMS 21/22",
+#endif
+            SsmsVersion = _ssmsVersion,
+            Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription + (Environment.Is64BitProcess ? ", 64-bit" : ", 32-bit"),
+            Windows = $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription.Trim()} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
+            FastTransferPath = string.IsNullOrEmpty(FastTransfer?.Executable) ? null : FastTransfer!.Executable,
+            UnsignedAllowed = _allowUnsigned,
+            Problem = FastTransfer?.Problem,
+            PrivateFolders = new[]
+            {
+                new KeyValuePair<string, string>(local, "%LOCALAPPDATA%"),
+                new KeyValuePair<string, string>(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "%APPDATA%"),
+                new KeyValuePair<string, string>(Path.GetTempPath(), "%TEMP%"),
+                new KeyValuePair<string, string>(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%"),
+            },
+            UserName = Environment.UserName,
+        };
+
+        if (info.FastTransferPath is string exe && File.Exists(exe))
+        {
+            info.FastTransferFound = true;
+            info.FastTransferVersion = FastTransfer!.Version ?? FileVersion(exe);
+            info.SignatureValid = Authenticode.IsValid(exe);
+            info.Signer = info.SignatureValid == true ? Authenticode.Subject(exe) : null;
+            info.LicensePath = FastTransfer.LicensePath;
+            info.DriverPath = FastTransfer.DriverPath;
+            info.DriverHash = FastTransfer.DriverPath is string driver ? ShortHash(driver) : null;
+        }
+
+        return info;
+    }
+
+    private static string? ReadOrNull(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The first 12 hex digits of a file's SHA-256: the driver's DLL has no version resource.</summary>
+    private static string? ShortHash(string path)
+    {
+        try
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            using FileStream file = File.OpenRead(path);
+            return string.Concat(sha.ComputeHash(file).Take(6).Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     private string? FindSetupProblem(OptionsPage options)
     {

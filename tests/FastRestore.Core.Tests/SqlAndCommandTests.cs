@@ -246,7 +246,7 @@ public class SqlAndCommandTests
         Version? version = new Version(1, 1, 0, 0);
         FastTransferInstallation Inspect(string? lic = null) => FastTransferInstallation.Inspect(@"C:\FT\FastTransfer.exe", lic, files.Contains, _ => version);
 
-        Assert.Contains("licence", Inspect().Problem);
+        Assert.Contains("license", Inspect().Problem);
 
         files.Add(@"C:\FT\FastTransfer.lic");
         FastTransferInstallation ok = Inspect();

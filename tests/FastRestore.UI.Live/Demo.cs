@@ -20,7 +20,7 @@ using FastRestore.Vsix;
 namespace FastRestore.UI.Smoke;
 
 /// <summary>
-/// <c>FastRestore.UI.Live.exe --demo &lt;output&gt; &lt;server&gt; &lt;FastTransfer.exe&gt; &lt;licence&gt;</c>: the two
+/// <c>FastRestore.UI.Live.exe --demo &lt;output&gt; &lt;server&gt; &lt;FastTransfer.exe&gt; &lt;license&gt;</c>: the two
 /// videos of the README (database-restore.gif, table-restore.gif) and its screenshots, on tpch_100. The windows are
 /// driven as a user would, with a very large pointer moving to each control before it acts, and pauses to follow.
 /// </summary>

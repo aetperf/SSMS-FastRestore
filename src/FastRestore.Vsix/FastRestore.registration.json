@@ -23,8 +23,8 @@
     },
     "fastRestore.general.licensePath": {
       "type": "string",
-      "title": "Licence file",
-      "description": "Full path of the FastTransfer licence (with its ADBC driver block). Empty: FastTransfer.lic next to FastTransfer.exe.",
+      "title": "License file",
+      "description": "Full path of the FastTransfer license (with its ADBC driver block). Empty: FastTransfer.lic next to FastTransfer.exe.",
       "format": "path",
       "pathKind": "file",
       "default": "",

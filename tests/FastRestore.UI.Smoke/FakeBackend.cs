@@ -189,6 +189,9 @@ internal sealed class FakeBackend : IRestoreBackend
         return Task.Delay(50, cancellationToken);
     }
 
+    /// <summary>The rows the fake FastTransfer says it loaded into Customers.</summary>
+    public const long CustomersRowsLoaded = 98_765;
+
     public async Task<int> RunFastTransferAsync(IReadOnlyList<string> arguments, string logFile, Action<string> output, CancellationToken cancellationToken)
     {
         string table = arguments[arguments.ToList().IndexOf("--sourcetable") + 1];
@@ -201,6 +204,9 @@ internal sealed class FakeBackend : IRestoreBackend
         string Value(string option) => arguments[arguments.ToList().IndexOf(option) + 1];
         lock (Sql) Sql.Add("LOAD " + Value("--targettable") + " " + string.Join(" ", arguments));
         if (table == "OrderLines") return 1;
+
+        // FastTransfer's totals, for one table: the others keep the rows of the backup statistics.
+        if (table == "Customers") await Task.Run(() => output("12:00:00 INF Total rows : " + CustomersRowsLoaded.ToString(System.Globalization.CultureInfo.InvariantCulture)), cancellationToken);
         lock (_restored) _restored.Add((Value("--targetdatabase"), Value("--targetschema"), Value("--targettable")));
         return 0;
     }
@@ -208,4 +214,36 @@ internal sealed class FakeBackend : IRestoreBackend
     public void OpenOptions()
     {
     }
+
+    /// <summary>The summaries written to Output › FastRestore.</summary>
+    public List<string> Reports { get; } = new();
+
+    public void Report(string summary)
+    {
+        lock (Reports) Reports.Add(summary);
+    }
+
+    public FastRestore.Core.AboutInfo About() => new()
+    {
+        ExtensionVersion = "0.2.0-smoke",
+        PackageVersion = "0.2.0",
+        Build = "SSMS 21/22",
+        SsmsVersion = "22.11.12306.390",
+        Runtime = ".NET Framework 4.8.9310.0, 64-bit",
+        Windows = "Microsoft Windows 10.0.26300 (X64)",
+        FastTransferPath = @"C:\Users\smoke\Tools\FT\FastTransfer.exe",
+        FastTransferFound = true,
+        FastTransferVersion = new Version(1, 1, 1, 0),
+        SignatureValid = true,
+        Signer = "CN=Architecture & Performance, O=Architecture & Performance, C=FR",
+        LicensePath = @"C:\Users\smoke\Tools\FT\FastTransfer.lic",
+        DriverPath = @"C:\Users\smoke\AppData\Local\FastRestore\drivers\Z9InHszQwBNL\arpemsbackup_adbc_driver.dll",
+        DriverHash = "1a2b3c4d5e6f",
+        PrivateFolders = new[]
+        {
+            new KeyValuePair<string, string>(@"C:\Users\smoke\AppData\Local", "%LOCALAPPDATA%"),
+            new KeyValuePair<string, string>(@"C:\Users\smoke", "%USERPROFILE%"),
+        },
+        UserName = "smoke",
+    };
 }

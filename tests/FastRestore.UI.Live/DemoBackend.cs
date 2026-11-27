@@ -14,7 +14,7 @@ namespace FastRestore.UI.Smoke;
 
 /// <summary>
 /// The real backend, for the README videos and screenshots: the FastTransfer output shown in the windows carries no
-/// personal data (the licence holder, the Windows profile path).
+/// personal data (the license holder, the Windows profile path).
 /// </summary>
 internal sealed class DemoBackend : IRestoreBackend
 {
@@ -26,7 +26,7 @@ internal sealed class DemoBackend : IRestoreBackend
     public DemoBackend(IRestoreBackend inner) => _inner = inner;
 
     public static string Redact(string line) =>
-        Holder.Replace(line.Replace(Profile, "%USERPROFILE%"), "License for <licence holder> validated");
+        Holder.Replace(line.Replace(Profile, "%USERPROFILE%"), "License for <license holder> validated");
 
     public string? SetupProblem => _inner.SetupProblem;
     public FastTransferInstallation? FastTransfer => _inner.FastTransfer;
@@ -56,4 +56,8 @@ internal sealed class DemoBackend : IRestoreBackend
         _inner.RunFastTransferAsync(arguments, logFile, line => output(Redact(line)), cancellationToken);
 
     public void OpenOptions() => _inner.OpenOptions();
+
+    public void Report(string summary) => _inner.Report(summary);
+
+    public FastRestore.Core.AboutInfo About() => _inner.About();
 }

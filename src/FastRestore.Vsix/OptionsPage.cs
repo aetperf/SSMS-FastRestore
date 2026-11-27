@@ -23,8 +23,8 @@ public sealed class OptionsPage : DialogPage
     public string FastTransferPath { get; set; } = string.Empty;
 
     [Category("FastTransfer")]
-    [DisplayName("Licence file")]
-    [Description("Full path of the FastTransfer licence (with its ADBC driver block). Empty: FastTransfer.lic next to FastTransfer.exe.")]
+    [DisplayName("License file")]
+    [Description("Full path of the FastTransfer license (with its ADBC driver block). Empty: FastTransfer.lic next to FastTransfer.exe.")]
     public string LicensePath { get; set; } = string.Empty;
 
     [Category("Security")]
@@ -50,7 +50,7 @@ public sealed class OptionsPage : DialogPage
         FastTransferPath = Read(reader, FastTransferPathMoniker, FastTransferPath, log) ?? string.Empty;
         LicensePath = Read(reader, LicensePathMoniker, LicensePath, log) ?? string.Empty;
         AllowUnsignedFastTransfer = Read(reader, AllowUnsignedMoniker, AllowUnsignedFastTransfer, log);
-        log.Write($"Options (Tools > Options): FastTransfer.exe '{FastTransferPath}', licence '{LicensePath}', unsigned allowed {AllowUnsignedFastTransfer}.");
+        log.Write($"Options (Tools > Options): FastTransfer.exe '{FastTransferPath}', license '{LicensePath}', unsigned allowed {AllowUnsignedFastTransfer}.");
     }
 
     private static T Read<T>(Microsoft.VisualStudio.Utilities.UnifiedSettings.ISettingsReader reader, string moniker, T current, OutputLog log)
