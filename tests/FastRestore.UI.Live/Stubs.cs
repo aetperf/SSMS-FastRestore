@@ -33,5 +33,7 @@ internal sealed class OptionsPage
 
     public bool AllowUnsignedFastTransfer { get; set; }
 
+    public FastRestore.Core.Backups.BackupIndexing IndexRead { get; set; } = FastRestore.Core.Backups.BackupIndexing.FastIndex;
+
     public string? ResolveFastTransferPath() => string.IsNullOrWhiteSpace(FastTransferPath) ? null : FastTransferPath.Trim().Trim('"');
 }
