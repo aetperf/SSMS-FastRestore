@@ -69,6 +69,23 @@
           }
         }
       }
+    },
+    "fastRestore.general.fileBrowser": {
+      "type": "string",
+      "title": "Backup file browser",
+      "description": "Where FastRestore Tables from BackupSet... picks the backup files. WindowsExplorer: the Windows file dialog, on this machine, where FastTransfer reads them. SqlServer: the disks of the SQL Server, as SSMS's Locate Backup File; the paths must also be valid on this machine.",
+      "enum": [ "WindowsExplorer", "SqlServer" ],
+      "enumItemLabels": [ "Windows explorer (default)", "SQL Server disks" ],
+      "default": "WindowsExplorer",
+      "order": 5,
+      "migration": {
+        "pass": {
+          "input": {
+            "store": "SettingsManager",
+            "path": "FastRestore.Vsix.OptionsPage.FileBrowser"
+          }
+        }
+      }
     }
   },
   "categories": {

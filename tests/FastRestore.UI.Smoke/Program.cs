@@ -49,6 +49,7 @@ internal static partial class Program
                 await DriverScenario();
                 await DatabaseScenario();
                 await TableScenario();
+                await FilesScenario();
             }
             catch (Exception ex)
             {
@@ -336,6 +337,71 @@ internal static partial class Program
         await Snapshot(about, "about");
         about.Close();
         window.Close();
+    }
+
+    /// <summary>
+    /// The Databases folder: backup files picked (two databases in them, a text file), the database chosen, its restore
+    /// points; then the SQL Server browser.
+    /// </summary>
+    private static async Task FilesScenario()
+    {
+        var node = ObjectExplorerNode.FromNavigationContext(@"Server[@Name='localhost\SS2025']/DatabasesFolder");
+        var backend = new FakeBackend { Indexed = true };
+        var model = new DatabaseRestoreViewModel(backend, node);
+        var window = new DatabaseRestoreWindow(model);
+        string[] files = { @"D:\Backups\SalesDb_FULL_1.bak", @"D:\Backups\SalesDb_FULL_2.bak", @"D:\Backups\SalesDb_DIFF_1.bak", @"D:\Backups\HrDb.bak", @"D:\Backups\readme.txt" };
+        model.PickFiles = () => files;
+        Show(window);
+
+        await Until(() => model.Step == DatabaseStep.BackupFiles, "the backup files step opens");
+        Check(model.FromFiles && model.Title == "Restore tables from backup files", "files mode title: " + model.Title);
+        Check(!model.NextCommand.CanExecute(null), "Next waits for files");
+        await Snapshot(window, "files-0-empty");
+
+        model.AddFilesCommand.Execute(null);
+        model.AddFilesCommand.Execute(null);
+        Check(model.BackupFilePaths.Count == 5, "the files are added once each");
+        Check(model.NextText == "Read the files >" && model.NextCommand.CanExecute(null), "Next reads the files");
+        model.NextCommand.Execute(null);
+        await Until(() => !model.IsBusy && model.BackupDatabases.Count > 0, "the files are read");
+        Check(model.Step == DatabaseStep.BackupFiles && model.ShowBackupDatabases, "two databases: the user chooses");
+        Check(model.FilesProblems?.Contains("readme.txt") == true, "the text file is reported: " + model.FilesProblems);
+        Check(!model.NextCommand.CanExecute(null), "Next waits for the database");
+        model.SelectedBackupDatabase = "SalesDb";
+        await Snapshot(window, "files-1-read");
+
+        model.NextCommand.Execute(null);
+        await Until(() => model.Step == DatabaseStep.RestorePoint && model.Picker.SelectedPoint is not null, "the restore points of SalesDb");
+        Check(model.Title == "Restore tables of SalesDb from backup files" && backend.Source.Database == "SalesDb", "the chosen database is the source");
+        RestorePoint point = model.Picker.SelectedPoint!.Point;
+        Check(point.IsRestorable && point.Files.Count == 3, $"the latest point reads the two stripes and the diff ({point.Files.Count} files)");
+        await Snapshot(window, "files-2-point");
+
+        model.NextCommand.Execute(null);
+        await Until(() => !model.IsBusy && model.Tables.Count > 0, "the tables of the files are listed", 20);
+        model.BackCommand.Execute(null);
+        model.BackCommand.Execute(null);
+        Check(model.Step == DatabaseStep.BackupFiles, "Back returns to the files");
+
+        // Removing a file: read again.
+        model.SelectedBackupFile = model.BackupFilePaths.Last();
+        model.RemoveFileCommand.Execute(null);
+        Check(model.BackupFilePaths.Count == 4 && model.NextText == "Read the files >" && model.FilesProblems is null, "another set of files is read again");
+        window.Close();
+
+        // The SQL Server browser: drives, a folder, backup files only unless All files.
+        var browser = new ServerFileBrowserViewModel(backend, default);
+        var browserWindow = new ServerFileBrowserWindow(browser);
+        Show(browserWindow);
+        await Until(() => !browser.IsLoading && browser.Items.Count == 2, "the drives of the server");
+        await browser.OpenAsync(@"D:\Backups");
+        Check(browser.Path == @"D:\Backups\" && browser.Items.Count == 4, $"a folder and three backup files ({browser.Items.Count})");
+        browser.AllFiles = true;
+        Check(browser.Items.Count == 5, "All files shows the text file");
+        await Snapshot(browserWindow, "files-3-server-browser");
+        browser.UpCommand.Execute(null);
+        await Until(() => !browser.IsLoading && browser.Path == @"D:\", "Up opens the parent folder");
+        browserWindow.Close();
     }
 
     /// <summary>A driver without catalog: a copyable error with Options...; then a catalog without statistics: a warning.</summary>

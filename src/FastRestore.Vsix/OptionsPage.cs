@@ -38,6 +38,16 @@ public sealed class OptionsPage : DialogPage
     [Description(IndexReadDescription)]
     public BackupIndexing IndexRead { get; set; } = BackupIndexing.FastIndex;
 
+    [Category("Backups")]
+    [DisplayName("Backup file browser")]
+    [Description(FileBrowserDescription)]
+    public BackupFileBrowser FileBrowser { get; set; } = BackupFileBrowser.WindowsExplorer;
+
+    /// <summary>Also the description of FastRestore.registration.json.</summary>
+    internal const string FileBrowserDescription =
+        "Where FastRestore Tables from BackupSet... picks the backup files. WindowsExplorer: the Windows file dialog, on this machine, where FastTransfer " +
+        "reads them. SqlServer: the disks of the SQL Server, as SSMS's Locate Backup File; the paths must also be valid on this machine.";
+
     /// <summary>Also the description of FastRestore.registration.json.</summary>
     internal const string IndexReadDescription =
         "How the first read of a compressed full backup indexes it (ArpeMSBackup 0.6.0 or later, bundled with FastTransfer). " +
@@ -50,6 +60,7 @@ public sealed class OptionsPage : DialogPage
     internal const string LicensePathMoniker = "fastRestore.general.licensePath";
     internal const string AllowUnsignedMoniker = "fastRestore.general.allowUnsignedFastTransfer";
     internal const string IndexReadMoniker = "fastRestore.general.indexRead";
+    internal const string FileBrowserMoniker = "fastRestore.general.fileBrowser";
 
     /// <summary>
     /// SSMS 22: the values of Tools › Options (Unified Settings), which this page's storage does not see; a value that
@@ -64,7 +75,8 @@ public sealed class OptionsPage : DialogPage
         LicensePath = Read(reader, LicensePathMoniker, LicensePath, log) ?? string.Empty;
         AllowUnsignedFastTransfer = Read(reader, AllowUnsignedMoniker, AllowUnsignedFastTransfer, log);
         IndexRead = BackupIndexingEnvironment.Parse(Read(reader, IndexReadMoniker, IndexRead.ToString(), log));
-        log.Write($"Options (Tools > Options): FastTransfer.exe '{FastTransferPath}', license '{LicensePath}', unsigned allowed {AllowUnsignedFastTransfer}, indexing {IndexRead}.");
+        FileBrowser = BackupFileBrowsers.Parse(Read(reader, FileBrowserMoniker, FileBrowser.ToString(), log));
+        log.Write($"Options (Tools > Options): FastTransfer.exe '{FastTransferPath}', license '{LicensePath}', unsigned allowed {AllowUnsignedFastTransfer}, indexing {IndexRead}, file browser {FileBrowser}.");
     }
 
     private static T Read<T>(Microsoft.VisualStudio.Utilities.UnifiedSettings.ISettingsReader reader, string moniker, T current, OutputLog log)

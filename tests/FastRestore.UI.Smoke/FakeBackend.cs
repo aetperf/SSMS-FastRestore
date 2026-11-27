@@ -26,7 +26,51 @@ internal sealed class FakeBackend : IRestoreBackend
         p => p.StartsWith(@"C:\FT\", StringComparison.OrdinalIgnoreCase),
         _ => new Version(1, 1, 0));
 
-    public RestoreTarget Source { get; } = new(@"localhost\SS2025", "SalesDb");
+    public RestoreTarget Source { get; private set; } = new(@"localhost\SS2025", "SalesDb");
+
+    // ---- Backup files picked (the Databases folder) ----
+
+    public BackupFileBrowser FileBrowser { get; set; } = BackupFileBrowser.WindowsExplorer;
+
+    /// <summary>The files read: a full striped over two files and a differential of SalesDb, a full of HrDb, a text file.</summary>
+    public Task<SetsResult> ListBackupSetsAsync(IReadOnlyList<string> files, IProgress<IndexProgress>? progress, CancellationToken cancellationToken)
+    {
+        string full = Guid.NewGuid().ToString().ToUpperInvariant(), family = Db.ToString().ToUpperInvariant();
+        string stamp(int days) => DateTime.Today.AddDays(-days).AddHours(2).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        var rows = new List<BackupSetRow>();
+        int media = 0;
+        foreach (string file in files)
+        {
+            string name = Path.GetFileName(file);
+            if (name.StartsWith("SalesDb_FULL_1", StringComparison.OrdinalIgnoreCase)) continue; /* stripe 2 carries both */
+            media++;
+            if (name.StartsWith("SalesDb_FULL", StringComparison.OrdinalIgnoreCase))
+                rows.Add(new BackupSetRow { MediaSet = media, FamilyCount = 2, Files = string.Join(";", files.Where(f => Path.GetFileName(f).StartsWith("SalesDb_FULL", StringComparison.OrdinalIgnoreCase))),
+                    Position = 1, Kind = "full", Usable = true, Complete = true, BackupSetGuid = full, FamilyGuid = family, DatabaseName = "SalesDb", ServerName = @"SQL2019\PROD", FinishDate = stamp(3) });
+            else if (name.StartsWith("SalesDb_DIFF", StringComparison.OrdinalIgnoreCase))
+                rows.Add(new BackupSetRow { MediaSet = media, FamilyCount = 1, Files = file, Position = 1, Kind = "differential", Usable = true, Complete = true,
+                    BackupSetGuid = Guid.NewGuid().ToString(), DifferentialBaseGuid = full, FamilyGuid = family, DatabaseName = "SalesDb", FinishDate = stamp(1) });
+            else if (name.StartsWith("HrDb", StringComparison.OrdinalIgnoreCase))
+                rows.Add(new BackupSetRow { MediaSet = media, FamilyCount = 1, Files = file, Position = 1, Kind = "full", Usable = true, Complete = true,
+                    BackupSetGuid = Guid.NewGuid().ToString(), FamilyGuid = Guid.NewGuid().ToString(), DatabaseName = "HrDb", FinishDate = stamp(2) });
+            else
+                rows.Add(new BackupSetRow { MediaSet = media, FamilyCount = 1, Files = file });
+        }
+
+        return Task.FromResult(new SetsResult { Ok = true, Sets = rows.ToArray() });
+    }
+
+    public BackupFileState FileState(string path) => new(true, DateTime.Today, 3_100_000_000);
+
+    public void UseSourceDatabase(string database) => Source = new RestoreTarget(Source.Server, database);
+
+    public Task<IReadOnlyList<string>> ServerDrivesAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>(new[] { @"C:\", @"D:\" });
+
+    public Task<IReadOnlyList<ServerFileEntry>> ServerDirectoryAsync(string path, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ServerFileEntry>>(path.Equals(@"D:\Backups\", StringComparison.OrdinalIgnoreCase)
+            ? new[] { new ServerFileEntry("old", true), new ServerFileEntry("SalesDb_FULL_1.bak", false, 27_600_000_000), new ServerFileEntry("SalesDb_FULL_2.bak", false, 27_600_000_000),
+                      new ServerFileEntry("SalesDb_DIFF_1.bak", false, 3_100_000_000), new ServerFileEntry("readme.txt", false, 1_200) }
+            : new[] { new ServerFileEntry("Backups", true), new ServerFileEntry("Data", true) });
 
     /// <summary>Tables restored by the fake runs: they exist afterwards, created by FastRestore.</summary>
     private readonly List<(string Database, string Schema, string Name)> _restored = new();

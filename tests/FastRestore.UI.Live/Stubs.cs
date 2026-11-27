@@ -35,5 +35,7 @@ internal sealed class OptionsPage
 
     public FastRestore.Core.Backups.BackupIndexing IndexRead { get; set; } = FastRestore.Core.Backups.BackupIndexing.FastIndex;
 
+    public FastRestore.Core.Backups.BackupFileBrowser FileBrowser { get; set; } = FastRestore.Core.Backups.BackupFileBrowser.WindowsExplorer;
+
     public string? ResolveFastTransferPath() => string.IsNullOrWhiteSpace(FastTransferPath) ? null : FastTransferPath.Trim().Trim('"');
 }

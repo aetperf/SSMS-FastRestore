@@ -14,6 +14,8 @@ namespace FastRestore.Engine;
 /// <item><c>schema --driver &lt;dll&gt; --license &lt;lic&gt; --dir &lt;directory&gt; --files &lt;a.bak;b.bak&gt; --schema &lt;s&gt; --table &lt;t&gt;</c>: a <see cref="SchemaResult"/>.</item>
 /// <item><c>tables --driver ... --license ... --dir ... --files ... [--restore-point set:&lt;uuid&gt;]</c>: a <see cref="TablesResult"/> (driver 0.4.0+).</item>
 /// <item><c>view ... --name &lt;sys.view&gt;</c>: the rows of a catalog view, one per line (diagnostics).</item>
+/// <item><c>sets --driver ... --license ... --paths &lt;C:\a.bak;D:\b.diff&gt; [--index-dir &lt;dir&gt;]</c>: a <see cref="SetsResult"/>, the backup
+/// sets of files the user picked (driver 0.7.0+).</item>
 /// </list>
 /// Exit code 0 on success, 1 when the driver refused (the error is in the JSON), 2 on bad arguments.
 /// </summary>
@@ -25,7 +27,8 @@ internal static class Program
 
     private const string Usage =
         "Usage: FastRestore.Engine.exe schema|tables|view --driver <dll> --license <lic> --dir <directory> --files <a.bak;b.bak> " +
-        "[--restore-point <value>] [--schema <schema> --table <table>] [--name <view>]";
+        "[--restore-point <value>] [--schema <schema> --table <table>] [--name <view>]; " +
+        "FastRestore.Engine.exe sets --driver <dll> --license <lic> --paths <C:\\a.bak;D:\\b.diff> [--index-dir <dir>]";
 
     private static int Main(string[] args)
     {
@@ -34,6 +37,14 @@ internal static class Program
         try
         {
             Dictionary<string, string> options = Parse(args);
+            if (command == "sets")
+            {
+                string setsDriver = Required(options, "driver");
+                if (!System.IO.File.Exists(setsDriver)) throw new ArgumentException($"Driver not found: {setsDriver}");
+                return Write(ListSets(setsDriver, Required(options, "license"), Required(options, "paths"),
+                    options.TryGetValue("index-dir", out string? sx) ? sx : null).ToJson(), 0);
+            }
+
             string driver = Required(options, "driver"), license = Required(options, "license"), dir = Required(options, "dir"), files = Required(options, "files");
             string? point = options.TryGetValue("restore-point", out string? p) ? p : null;
             string? indexDir = options.TryGetValue("index-dir", out string? x) ? x : null;
@@ -74,8 +85,70 @@ internal static class Program
         }
     }
 
-    private static string Failure(string command, string error) =>
-        command == "tables" ? new TablesResult { Ok = false, Error = error }.ToJson() : new SchemaResult { Ok = false, Error = error }.ToJson();
+    private static string Failure(string command, string error) => command switch
+    {
+        "tables" => new TablesResult { Ok = false, Error = error }.ToJson(),
+        "sets" => new SetsResult { Ok = false, Error = error }.ToJson(),
+        _ => new SchemaResult { Ok = false, Error = error }.ToJson(),
+    };
+
+    /// <summary>
+    /// The backup sets of files the user picked (driver 0.7.0+, <c>adbc.arpemsbackup.open=sets</c>): the first read of files
+    /// with no index yet reports its progress on stderr, as an open does, and saves their index for the restore that follows.
+    /// </summary>
+    private static SetsResult ListSets(string driver, string license, string paths, string? indexDir)
+    {
+        string[] files = paths.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+        Dictionary<string, string> options = BackupSession.SetsOptions(license, files, indexDir);
+        IndexWarmup.Run(System.IO.Path.GetFullPath(driver), options, json =>
+        {
+            Console.Error.WriteLine(IndexProgress.ToLine(json));
+            Console.Error.Flush();
+        });
+        try
+        {
+            using var session = new BackupSession(driver, options);
+            var rows = session.Query("SELECT * FROM arpemsbackup.backup_sets").Rows;
+            return new SetsResult { Ok = true, Sets = rows.Select(SetRow).ToArray() };
+        }
+        catch (Exception ex) when (Describe(ex).IndexOf("adbc.arpemsbackup.open", StringComparison.Ordinal) >= 0)
+        {
+            return new SetsResult
+            {
+                Ok = false,
+                NeedsNewerDriver = true,
+                Error = "This ArpeMSBackup driver cannot list the backup sets of files (" + Describe(ex) + "). ArpeMSBackup 0.7.0 or later is needed.",
+            };
+        }
+    }
+
+    private static BackupSetRow SetRow(Dictionary<string, object?> r)
+    {
+        string? Text(string name) => r.TryGetValue(name, out object? v) ? v as string : null;
+        int? Number(string name) => r.TryGetValue(name, out object? v) && v is long n ? (int)n : null;
+        bool Flag(string name) => r.TryGetValue(name, out object? v) && v is bool b && b;
+        return new BackupSetRow
+        {
+            MediaSet = Number("media_set") ?? 0,
+            MediaSetId = Text("media_set_id"),
+            FamilyCount = Number("family_count"),
+            Files = Text("files"),
+            Position = Number("position"),
+            Kind = Text("kind"),
+            Usable = Flag("usable"),
+            Complete = Flag("complete"),
+            BackupSetGuid = Text("backup_set_guid"),
+            DifferentialBaseGuid = Text("differential_base_guid"),
+            FamilyGuid = Text("family_guid"),
+            DatabaseName = Text("database_name"),
+            ServerName = Text("server_name"),
+            StartDate = Text("backup_start_date"),
+            FinishDate = Text("backup_finish_date"),
+            SoftwareVersion = Text("software_version"),
+            AbsentFiles = Number("absent_files") ?? 0,
+            Problem = Text("problem"),
+        };
+    }
 
     private static int Write(string text, int code)
     {

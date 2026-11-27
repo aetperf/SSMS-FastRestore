@@ -78,6 +78,32 @@
         <Button Content="FastRestore options..." Command="{Binding OpenOptionsCommand}" HorizontalAlignment="Left" Margin="0,16,0,0" Style="{StaticResource FR.Button}" />
       </StackPanel>
 
+      <!-- Backup files the user picks (the Databases folder) -->
+      <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=BackupFiles}">
+        <TextBlock DockPanel.Dock="Top" FontSize="14" FontWeight="SemiBold" Text="Backup files" Margin="0,0,0,4" />
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Style="{StaticResource FR.Muted}" Margin="0,0,0,10"
+                   Text="The full backup (every stripe), and its differential if any. FastTransfer reads them from this machine: a first read indexes them, which can take minutes for a large compressed backup." />
+
+        <StackPanel DockPanel.Dock="Right" Margin="10,0,0,0" MinWidth="110">
+          <Button Content="Add..." Command="{Binding AddFilesCommand}" Style="{StaticResource FR.Button}" Margin="0,0,0,6" />
+          <Button Content="Remove" Command="{Binding RemoveFileCommand}" Style="{StaticResource FR.Button}" Margin="0,0,0,6" />
+          <Button Content="Remove all" Command="{Binding ClearFilesCommand}" Style="{StaticResource FR.Button}" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+          <StackPanel Orientation="Horizontal" Visibility="{Binding ShowBackupDatabases, Converter={StaticResource VisibleWhen}}" Margin="0,0,0,8">
+            <TextBlock Text="Several databases are in these files. Database:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox ItemsSource="{Binding BackupDatabases}" SelectedItem="{Binding SelectedBackupDatabase, Mode=TwoWay}" MinWidth="220"
+                      AutomationProperties.Name="Database of the backups" />
+          </StackPanel>
+          <TextBlock Text="{Binding FilesProblems}" Foreground="{StaticResource FR.Warning}" TextWrapping="Wrap"
+                     Visibility="{Binding FilesProblems, Converter={StaticResource VisibleWhen}}" />
+        </StackPanel>
+
+        <ListBox ItemsSource="{Binding BackupFilePaths}" SelectedItem="{Binding SelectedBackupFile, Mode=TwoWay}" Style="{StaticResource FR.ListBox}"
+                 FontFamily="{StaticResource FR.Mono}" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Backup files" />
+      </DockPanel>
+
       <!-- Restore point -->
       <local:RestorePointPicker DataContext="{Binding Picker}"
                                 Visibility="{Binding DataContext.Step, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource StepVisible}, ConverterParameter=RestorePoint}" />

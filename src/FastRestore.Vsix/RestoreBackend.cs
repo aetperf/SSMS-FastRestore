@@ -40,6 +40,7 @@ internal sealed class RestoreBackend : IRestoreBackend
         _ssmsVersion = ssmsVersion;
         _allowUnsigned = options.AllowUnsignedFastTransfer;
         _indexing = options.IndexRead;
+        FileBrowser = options.FileBrowser;
         _engine = Path.Combine(Path.GetDirectoryName(typeof(RestoreBackend).Assembly.Location)!, "Engine", "FastRestore.Engine.exe");
         Source = new RestoreTarget(connection?.ServerName ?? node.Server ?? string.Empty, node.Database ?? string.Empty);
         LogDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FastRestore", "logs");
@@ -55,7 +56,78 @@ internal sealed class RestoreBackend : IRestoreBackend
 
     public FastTransferInstallation? FastTransfer { get; }
 
-    public RestoreTarget Source { get; }
+    /// <summary>The node's instance and database; for backup files picked, the database of the backups once it is chosen.</summary>
+    public RestoreTarget Source { get; private set; }
+
+    public BackupFileBrowser FileBrowser { get; }
+
+    public void UseSourceDatabase(string database) => Source = new RestoreTarget(Source.Server, database);
+
+    public BackupFileState FileState(string path) => FileStateOf(path);
+
+    public async Task<SetsResult> ListBackupSetsAsync(IReadOnlyList<string> files, IProgress<IndexProgress>? progress, CancellationToken cancellationToken)
+    {
+        string driver = FastTransfer!.DriverPath!;
+        var arguments = new List<string> { "sets", "--driver", driver, "--license", FastTransfer.LicensePath!, "--paths", string.Join(";", files) };
+        _log.Write($"Listing the backup sets of {string.Join(", ", files)} with {driver}.");
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        int code = await RunProcessAsync(_engine, arguments, line => stdout.AppendLine(line), line => EngineError(line, stderr, progress), cancellationToken).ConfigureAwait(false);
+        SetsResult result;
+        try
+        {
+            result = SetsResult.FromJson(stdout.ToString().Trim());
+        }
+        catch (Exception)
+        {
+            result = new SetsResult { Ok = false, Error = $"FastRestore.Engine failed (exit code {code}). {stderr.ToString().Trim()}" };
+        }
+
+        if (!result.Ok)
+        {
+            if (result.NeedsNewerDriver)
+                result.Error += $" Driver used: {driver}, bundled with {FastTransfer.Executable}." +
+                                " Restoring from backup files picked needs a FastTransfer that bundles ArpeMSBackup 0.7.0 or later: update FastTransfer, or set FastTransfer.exe in the FastRestore options to a newer one.";
+            _log.Write($"Engine ({code}): {result.Error}");
+        }
+        else
+        {
+            _log.Write($"{result.Sets?.Length ?? 0} row(s) of backup sets.");
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyList<string>> ServerDrivesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Connection.QueryAsync(ServerFileEntry.DrivesQuery, new Dictionary<string, object?>(), r => r.GetString(0), "master", cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // before SQL Server 2017, or VIEW SERVER STATE refused: xp_fixeddrives (drive letter, MB free)
+            return await Connection.QueryAsync(ServerFileEntry.DrivesQueryFallback, new Dictionary<string, object?>(), r => r.GetString(0) + @":\", "master", cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    public async Task<IReadOnlyList<ServerFileEntry>> ServerDirectoryAsync(string path, CancellationToken cancellationToken)
+    {
+        var parameters = new Dictionary<string, object?> { ["@path"] = path };
+        try
+        {
+            return await Connection.QueryAsync(ServerFileEntry.ListQuery, parameters,
+                r => new ServerFileEntry(r.GetString(0), r.GetBoolean(1), r.IsDBNull(2) ? null : Convert.ToInt64(r.GetValue(2))), "master", cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // xp_dirtree path, depth 1, files too: subdirectory, depth, file (1 for a file)
+            var entries = await Connection.QueryAsync(ServerFileEntry.ListQueryFallback, parameters,
+                r => new ServerFileEntry(r.GetString(0), Convert.ToInt32(r.GetValue(2)) == 0), "master", cancellationToken).ConfigureAwait(false);
+            return entries.OrderBy(e => e.IsDirectory ? 0 : 1).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+    }
 
     /// <summary>The source database of the Object Explorer node: the live table is read there.</summary>
     private string SourceDatabase => Source.Database;
@@ -149,7 +221,7 @@ internal sealed class RestoreBackend : IRestoreBackend
 
     private string? FindSetupProblem(OptionsPage options)
     {
-        if (_node.Kind is not (NodeKind.Table or NodeKind.Database)) return "Right-click a table or a database.";
+        if (_node.Kind is not (NodeKind.Table or NodeKind.Database or NodeKind.Databases)) return "Right-click a table, a database or the Databases folder.";
 
         if (_connection is null) return "The connection of this Object Explorer node cannot be read.";
 

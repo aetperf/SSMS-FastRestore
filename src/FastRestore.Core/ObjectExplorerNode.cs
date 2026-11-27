@@ -7,6 +7,9 @@ public enum NodeKind
 {
     Unknown,
     Server,
+
+    /// <summary>The Databases folder of a server: restore tables from backup files the user picks.</summary>
+    Databases,
     Database,
     Table,
 }
@@ -58,6 +61,11 @@ public sealed class ObjectExplorerNode
 
         if (segments.Count == 1) return new ObjectExplorerNode(NodeKind.Server, server, null, null, null);
 
+        // The Databases folder: Server[...]/DatabasesFolder, or Server[...]/Folder[@Name='Databases' ...]
+        if (segments.Count == 2 && (Is(segments[1], "DatabasesFolder") ||
+                                    (Is(segments[1], "Folder") && (IsName(segments[1]["Name"], "Databases") || IsName(segments[1]["Type"], "Databases")))))
+            return new ObjectExplorerNode(NodeKind.Databases, server, null, null, null);
+
         if (!Is(segments[1], "Database")) return Unknown;
         string? database = segments[1]["Name"];
         if (database is null) return Unknown;
@@ -78,10 +86,19 @@ public sealed class ObjectExplorerNode
     private static bool Is(UrnSegment segment, string type) =>
         string.Equals(segment.Type, type, StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsName(string? value, string name) => string.Equals(value, name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The same server node with the database of the backups the user picked (Databases folder): what the restore reads,
+    /// named like a database node.
+    /// </summary>
+    public ObjectExplorerNode WithDatabase(string database) => new(Kind, Server, database, null, null);
+
     public override string ToString() => Kind switch
     {
         NodeKind.Table => $"{Server} / {Database} / {Schema}.{Table}",
         NodeKind.Database => $"{Server} / {Database}",
+        NodeKind.Databases => Database is null ? $"{Server} / backup files" : $"{Server} / backup files of {Database}",
         NodeKind.Server => Server ?? string.Empty,
         _ => "(unknown)",
     };

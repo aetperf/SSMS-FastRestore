@@ -35,6 +35,13 @@ internal sealed class DemoBackend : IRestoreBackend
 
     public Task<string?> GetRemoteWarningAsync(CancellationToken cancellationToken) => _inner.GetRemoteWarningAsync(cancellationToken);
     public Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken) => _inner.LoadRestorePointsAsync(cancellationToken);
+    public BackupFileBrowser FileBrowser => _inner.FileBrowser;
+    public Task<SetsResult> ListBackupSetsAsync(IReadOnlyList<string> files, IProgress<IndexProgress>? progress, CancellationToken cancellationToken) =>
+        _inner.ListBackupSetsAsync(files, progress, cancellationToken);
+    public BackupFileState FileState(string path) => _inner.FileState(path);
+    public void UseSourceDatabase(string database) => _inner.UseSourceDatabase(database);
+    public Task<IReadOnlyList<string>> ServerDrivesAsync(CancellationToken cancellationToken) => _inner.ServerDrivesAsync(cancellationToken);
+    public Task<IReadOnlyList<ServerFileEntry>> ServerDirectoryAsync(string path, CancellationToken cancellationToken) => _inner.ServerDirectoryAsync(path, cancellationToken);
     public Task<long?> LiveRowCountAsync(string schema, string table, CancellationToken cancellationToken) => _inner.LiveRowCountAsync(schema, table, cancellationToken);
     public Task<IReadOnlyList<LiveColumn>> LiveColumnsAsync(string schema, string table, CancellationToken cancellationToken) => _inner.LiveColumnsAsync(schema, table, cancellationToken);
 

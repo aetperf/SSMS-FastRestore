@@ -81,6 +81,18 @@ restore some tables again.
 
 ![The tables restored](docs/images/database-3-done.png)
 
+### Restore tables from backup files
+
+A backup of another server, copied here, or one that msdb does not record: right-click **Databases** →
+**FastRestore Tables from BackupSet...**, then **Add...** the files, as in SSMS's *Select backup devices*: the full
+backup (every stripe) and its differential if any. **Read the files** lists the backup sets in them (the first read
+indexes them); when they hold several databases, choose one. Then the same steps: its restore points, its tables,
+where to restore them.
+
+The files are picked in the Windows file dialog, or on the disks of the SQL Server, as SSMS's *Locate Backup File*
+does (option **Backup file browser**). Either way FastTransfer reads them from this machine: their paths must be
+valid here. This needs the ArpeMSBackup driver 0.7.0 or later, bundled with FastTransfer.
+
 ### Restore one table
 
 In half a minute, from a right-click on the table in Object Explorer: `dbo.supplier` of `tpch_100`, from its last
@@ -138,6 +150,7 @@ whole log.
 | License file | `FastTransfer.lic` next to FastTransfer.exe |
 | Allow an unsigned FastTransfer | off; turn it on only for a development build of FastTransfer |
 | Indexing of compressed backups | **FastIndex**: the first read of a compressed full backup decompresses only the page headers that name each extent (about 12 times less processor, which leaves it to the SQL Server of the machine); **FullRead**: every page header is read, every block decompressed whole |
+| Backup file browser | **Windows explorer**: the Windows file dialog, on this machine; **SQL Server disks**: the drives and folders of the SQL Server, read through its connection (sys.dm_os_enumerate_filesystem, else xp_dirtree) |
 
 The indexing option needs the ArpeMSBackup driver 0.6.0 or later, bundled with FastTransfer; FastRestore gives it to its engine and to
 FastTransfer (`ARPEMSBACKUP_INDEX_READ=full` for FullRead), so both use the same index of the backup. An older driver reads every page
