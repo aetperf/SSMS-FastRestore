@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as described in the README.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Hide server names, user names and paths you do not want to publish. Never attach a license file, a backup or
+        customer data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The steps, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: The **About** link of a wizard › **Copy diagnostics**, pasted here (it replaces your folders and user name).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Logs
+      description: The FastRestore pane of the Output window, or the FastTransfer log of the table (%LOCALAPPDATA%\FastRestore\logs), if relevant.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional.

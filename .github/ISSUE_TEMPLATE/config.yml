@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: FastTransfer license, trial or a longer trial for development
+    url: https://arpe.io/contact
+    about: FastTransfer and the ADBC drivers are commercial products of Architecture & Performance; ask us here.
+  - name: Report a security vulnerability
+    url: https://github.com/aetperf/SSMS-FastRestore/security/advisories/new
+    about: Privately, never in a public issue (see SECURITY.md).

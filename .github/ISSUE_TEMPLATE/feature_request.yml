@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea for the extension.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: The need
+      description: What you are trying to do, and why the extension does not do it today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: How it could work. Say if you would like to contribute it (see CONTRIBUTING.md).
