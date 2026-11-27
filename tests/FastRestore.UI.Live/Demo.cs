@@ -50,14 +50,19 @@ internal static partial class Program
             Failures.Add("Unhandled on the UI thread: " + e.Exception);
             e.Handled = true;
         };
+
+        // another thread (the recorder): the process ends, the exception is kept
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            File.WriteAllText(Path.Combine(_output, "result-demo.txt"), "Unhandled on another thread: " + e.ExceptionObject);
         app.Startup += async (_, _) =>
         {
             try
             {
-                // 5th argument: "database" or "table" for one video only.
+                // 5th argument: "database", "table" or "files" for one video only.
                 string only = args.Length > 4 ? args[4] : string.Empty;
-                if (only != "table") await DatabaseDemo();
-                if (only != "database") await TableDemo();
+                if (only is "" or "database") await DatabaseDemo();
+                if (only is "" or "table") await TableDemo();
+                if (only is "" or "files") await BackupFilesDemo();
             }
             catch (Exception ex)
             {
@@ -332,6 +337,7 @@ internal static partial class Program
     {
         _recorder.Stop();
         _recorder.Dispose();
+        if (_recorder.Frames < 10) Failures.Add($"The video has {_recorder.Frames} frame(s): {_recorder.Errors} capture error(s) (the first one is on stderr).");
     }
 
     // ---- The pointer ----

@@ -89,6 +89,16 @@ backup (every stripe) and its differential if any. **Read the files** lists the 
 indexes them); when they hold several databases, choose one. Then the same steps: its restore points, its tables,
 where to restore them.
 
+In a minute: the 7 files of `tpch_100` (its full in 6 stripes and a differential), its last differential, and
+`nation`, `region` and `customer` into the schema `restore`.
+
+![Restoring tables from backup files](docs/images/backupset-restore.gif)
+
+The restore points are those of the files, in the same calendar as for a database. On the backup card, the size of the
+full and of the differential is that of their files, and whether they are compressed is read in the files themselves.
+
+![The restore points of the files](docs/images/backupset-2-point.png)
+
 The files are picked in the Windows file dialog, or on the disks of the SQL Server, as SSMS's *Locate Backup File*
 does (option **Backup file browser**). Either way FastTransfer reads them from this machine: their paths must be
 valid here. This needs the ArpeMSBackup driver 0.7.0 or later, bundled with FastTransfer.

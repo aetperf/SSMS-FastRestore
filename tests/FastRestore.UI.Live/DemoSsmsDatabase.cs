@@ -293,7 +293,9 @@ internal static partial class Program
     private static void CheckServerNodeHidden(SsmsScene scene, RemoteTreeView tree, string where)
     {
         RemoteTreeView.RECT server = tree.TextRect(tree.Roots().First());
-        if (!server.IsEmpty && server.Bottom > scene.ExplorerPane.Top + 40) PrivacyFailure($"{where}: the server node of Object Explorer is in view");
+        // Scrolled out of view, its rectangle is above the top of the tree window.
+        if (!GetWindowRect(scene.Tree, out RemoteTreeView.RECT view)) view.Top = (int)scene.ExplorerPane.Top + 40;
+        if (!server.IsEmpty && server.Bottom > view.Top + 2) PrivacyFailure($"{where}: the server node of Object Explorer is in view");
     }
 
     private static bool _privacyFailed;

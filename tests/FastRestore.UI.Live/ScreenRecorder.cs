@@ -38,6 +38,9 @@ internal sealed class ScreenRecorder : IDisposable
     private RectangleF _viewTo;
     private long _viewAt;
     private int _viewDuration;
+    private long _heldSince = -1;
+    private long _cutMs;
+    private Rectangle _mask;
 
     /// <param name="region">The screen region, in device pixels.</param>
     /// <param name="outputWidth">The width of the GIF; the frames are scaled down to it.</param>
@@ -67,6 +70,12 @@ internal sealed class ScreenRecorder : IDisposable
 
     public void Start() => _thread.Start();
 
+    /// <summary>Frames GDI+ could not draw (skipped).</summary>
+    public int Errors { get; private set; }
+
+    /// <summary>Frames written to the GIF.</summary>
+    public int Frames { get; private set; }
+
     /// <summary>A click where the pointer is: a ring that grows and fades.</summary>
     public void Click()
     {
@@ -92,6 +101,37 @@ internal sealed class ScreenRecorder : IDisposable
         left = Math.Max(_region.Left, Math.Min(left, _region.Right - width));
         top = Math.Max(_region.Top, Math.Min(top, _region.Bottom - height));
         MoveView(new RectangleF(left, top, width, height), milliseconds);
+    }
+
+    /// <summary>
+    /// No frames until <see cref="Resume"/>, and that time cut from the video (no freeze): what happens meanwhile, off
+    /// camera, is not seen.
+    /// </summary>
+    public void Hold()
+    {
+        lock (_gate)
+        {
+            if (_heldSince < 0) _heldSince = _clock.ElapsedMilliseconds;
+        }
+    }
+
+    public void Resume()
+    {
+        lock (_gate)
+        {
+            if (_heldSince < 0) return;
+            _cutMs += _clock.ElapsedMilliseconds - _heldSince;
+            _heldSince = -1;
+        }
+    }
+
+    /// <summary>
+    /// A screen area (device pixels) painted over in every frame with the color of its bottom-right corner; empty for
+    /// none.
+    /// </summary>
+    public void Mask(Rectangle area)
+    {
+        lock (_gate) _mask = area;
     }
 
     /// <summary>Back to the whole region.</summary>
@@ -126,7 +166,13 @@ internal sealed class ScreenRecorder : IDisposable
 
     public void Dispose() => _gif.Dispose();
 
-    private DateTime Now => _start + _clock.Elapsed;
+    private DateTime Now
+    {
+        get
+        {
+            lock (_gate) return _start + _clock.Elapsed - TimeSpan.FromMilliseconds(_cutMs);
+        }
+    }
 
     private void Run()
     {
@@ -136,37 +182,113 @@ internal sealed class ScreenRecorder : IDisposable
         while (!_stop)
         {
             long began = _clock.ElapsedMilliseconds;
+            bool held;
+            Rectangle mask;
+            lock (_gate) (held, mask) = (_heldSince >= 0, _mask);
+            if (held)
+            {
+                Thread.Sleep(20);
+                continue;
+            }
+
             DateTime at = Now;
-            using (Graphics g = Graphics.FromImage(capture)) g.CopyFromScreen(_region.Location, Point.Empty, _region.Size, CopyPixelOperation.SourceCopy);
+            var local = Rectangle.Intersect(new Rectangle(mask.Left - _region.Left, mask.Top - _region.Top, mask.Width, mask.Height), new Rectangle(Point.Empty, _region.Size));
+            try
+            {
+                // CAPTUREBLT: the layered windows too (the context menus of SSMS); CopyFromScreen refuses it on .NET Framework.
+                using (Graphics g = Graphics.FromImage(capture))
+                    CopyScreen(g, _region);
+                if (!mask.IsEmpty && local.Width > 4 && local.Height > 4)
+                {
+                    Color under = capture.GetPixel(local.Right - 3, local.Bottom - 3);
+                    using Graphics g = Graphics.FromImage(capture);
+                    using var fill = new SolidBrush(under);
+                    g.FillRectangle(fill, local);
+                }
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or System.Runtime.InteropServices.ExternalException or InvalidOperationException or ArgumentException)
+            {
+                // the screen cannot be read for a moment (a secure desktop, a session switch): no frame
+                if (Errors++ == 0) Console.Error.WriteLine("ScreenRecorder: capture skipped: " + ex);
+                Thread.Sleep(50);
+                continue;
+            }
 
             RectangleF view;
             lock (_gate) view = ViewAt(began);
-            using (Graphics g = Graphics.FromImage(frame))
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                var source = new RectangleF(view.Left - _region.Left, view.Top - _region.Top, view.Width, view.Height);
-                g.DrawImage(capture, new RectangleF(0, 0, _outWidth, _outHeight), source, GraphicsUnit.Pixel);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                DrawOverlay(g, view, began);
-            }
-
-            BitmapData data = frame.LockBits(new Rectangle(0, 0, _outWidth, _outHeight), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
             try
             {
-                for (int y = 0; y < _outHeight; y++) Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * _outWidth, _outWidth);
+                using (Graphics g = Graphics.FromImage(frame))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    var source = new RectangleF(view.Left - _region.Left, view.Top - _region.Top, view.Width, view.Height);
+                    g.DrawImage(capture, new RectangleF(0, 0, _outWidth, _outHeight), source, GraphicsUnit.Pixel);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    DrawOverlay(g, view, began);
+                }
+
+                BitmapData data = frame.LockBits(new Rectangle(0, 0, _outWidth, _outHeight), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                try
+                {
+                    for (int y = 0; y < _outHeight; y++) Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * _outWidth, _outWidth);
+                }
+                finally
+                {
+                    frame.UnlockBits(data);
+                }
             }
-            finally
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or InvalidOperationException or ArgumentException or OverflowException)
             {
-                frame.UnlockBits(data);
+                // a frame GDI+ cannot draw (a degenerate view, a pointer far off): skipped, told once
+                if (Errors++ == 0) Console.Error.WriteLine("ScreenRecorder: frame skipped: " + ex);
+                Thread.Sleep(50);
+                continue;
             }
 
             for (int i = 0; i < pixels.Length; i++) pixels[i] &= 0xFFFFFF;
             _gif.Add(pixels, at);
+            Frames++;
             int wait = 100 - (int)(_clock.ElapsedMilliseconds - began);
             if (wait > 0) Thread.Sleep(wait);
         }
     }
+
+    private const int SrcCopy = 0x00CC0020;
+    private const int CaptureBlt = 0x40000000;
+
+    private static void CopyScreen(Graphics target, Rectangle region)
+    {
+        IntPtr screen = GetDC(IntPtr.Zero);
+        if (screen == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        try
+        {
+            IntPtr hdc = target.GetHdc();
+            try
+            {
+                if (!BitBlt(hdc, 0, 0, region.Width, region.Height, screen, region.Left, region.Top, SrcCopy | CaptureBlt))
+                    throw new System.ComponentModel.Win32Exception();
+            }
+            finally
+            {
+                target.ReleaseHdc(hdc);
+            }
+        }
+        finally
+        {
+            ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BitBlt(IntPtr target, int x, int y, int width, int height, IntPtr source, int sourceX, int sourceY, int operation);
 
     /// <summary>The pointer and the click ring, at the same size whatever the zoom.</summary>
     private void DrawOverlay(Graphics g, RectangleF view, long now)
