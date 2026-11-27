@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SSMS FastRestore</title>
+  <meta name="description" content="An SSMS extension that restores tables from SQL Server full and differential backups, without restoring the database. Powered by FastTransfer.">
+  <meta property="og:title" content="SSMS FastRestore">
+  <meta property="og:description" content="Restore tables, not databases: from SQL Server backups, right from the Object Explorer of SSMS.">
+  <meta property="og:image" content="images/database-1-tables.png">
+  <link rel="icon" href="assets/arpe-logo.png">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img class="logo" src="assets/arpe-logo.png" alt="" width="30" height="24">SSMS FastRestore</a>
+      <nav aria-label="Main">
+        <a href="./" aria-current="page">Overview</a>
+        <a href="install.html">Install</a>
+        <a href="https://github.com/aetperf/SSMS-FastRestore">GitHub</a>
+        <a href="https://fasttransfer.arpe.io">FastTransfer</a>
+        <a href="https://arpe.io">arpe.io</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero wrap">
+      <h1>Restore <span>tables</span>, not databases</h1>
+      <p class="lead">
+        An extension for SQL Server Management Studio that brings tables back from SQL Server full and differential
+        backups, next to the live ones, without restoring the database. Right-click, pick a backup, done.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/aetperf/SSMS-FastRestore/releases/latest">Download the extension</a>
+        <a class="btn" href="https://arpe.io/get-trial?product=FastTransfer">Get a FastTransfer trial</a>
+      </div>
+      <p class="note">For SSMS 22, 21 and 20 · open source (Apache-2.0) · reads backups with
+        <a href="https://fasttransfer.arpe.io">FastTransfer</a></p>
+      <img class="shot" src="images/database-restore.gif" width="1200" height="707"
+           alt="Three tables restored from the last differential backup of tpch_100, from the Object Explorer of SSMS">
+    </div>
+
+    <section>
+      <div class="wrap">
+        <h2>A dropped table, a bad UPDATE: get the rows back in a minute</h2>
+        <p class="intro">
+          Restoring a whole database to recover one table takes time and disk space. FastRestore reads the tables
+          straight from the backup files and writes them as new tables, such as <code>Orders_restore_20261116</code>,
+          into the database you choose: to compare them with the live ones, or to copy rows back.
+        </p>
+        <div class="cards">
+          <div class="card">
+            <h3>From a database</h3>
+            <p>Any tables found in the backup, several at once, dropped ones included: a set of tables, a whole schema.</p>
+            <span class="where">Right-click the database → <b>FastRestore Tables from Backups...</b></span>
+          </div>
+          <div class="card">
+            <h3>From a table</h3>
+            <p>That one table, for rows deleted or updated by mistake. A summary shows the DDL and the command first.</p>
+            <span class="where">Right-click the table → <b>FastRestore Table from Backups...</b></span>
+          </div>
+          <div class="card">
+            <h3>From backup files</h3>
+            <p>A backup of another server copied here, or one that msdb does not record: add its files and go.</p>
+            <span class="where">Right-click <b>Databases</b> → <b>FastRestore Tables from BackupSet...</b></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Pick a restore point</h2>
+        <p class="intro">
+          A calendar of the backups recorded in <code>msdb</code>: a day with a restore point that can be read is
+          green (■ a full backup, ● a differential with its full). Backups that cannot be read are greyed out with
+          the reason: file overwritten by a later backup, missing, on tape or URL. The most recent restorable point is
+          selected.
+        </p>
+        <img class="shot narrow" src="images/table-1-point.png" width="841" height="578" loading="lazy"
+             alt="The calendar of backups, with the restorable points in green">
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <div class="demo">
+          <h3>Several tables, or dropped tables</h3>
+          <p>
+            The grid lists the tables found in the backup with their rows and sizes; a table dropped since is listed
+            like the others, its structure read from the backup. Choose where they go: instance, database, schema,
+            suffix, filegroup, compression (None, ROW, PAGE or a clustered columnstore), batch size and parallelism.
+          </p>
+          <img class="shot" src="images/database-1-tables.png" width="1305" height="782" loading="lazy"
+               alt="The tables of the backup, with rows, sizes and columns">
+          <img class="shot" src="images/database-2-targets.png" width="1305" height="782" loading="lazy"
+               alt="Naming and storage of the restored tables">
+        </div>
+
+        <div class="demo">
+          <h3>From backup files</h3>
+          <p>
+            Add the files of a full backup (every stripe) and its differential, as in SSMS's <i>Select backup
+            devices</i>. FastRestore lists the backup sets in them, then the same steps: restore point, tables, target.
+          </p>
+          <img class="shot" src="images/backupset-restore.gif" width="1200" height="707" loading="lazy"
+               alt="Tables restored from seven backup files picked in the Windows file dialog">
+        </div>
+
+        <div class="demo">
+          <h3>One table</h3>
+          <p>
+            From a right-click on the table: the restore point, the restored table, a summary with the
+            <code>CREATE TABLE</code> and the FastTransfer command (<b>Copy as script</b> to run them yourself), then
+            the restore with its live log.
+          </p>
+          <img class="shot" src="images/table-restore.gif" width="1200" height="743" loading="lazy"
+               alt="dbo.supplier restored from the last differential backup">
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap split">
+        <div>
+          <h2>What is restored</h2>
+          <ul class="checks">
+            <li>A <b>new table</b>, never the live one: <code>&lt;schema&gt;.&lt;table&gt;&lt;suffix&gt;</code>, in the database you chose.</li>
+            <li>The <b>columns</b> of the backup with their types and nullability, non-persisted computed columns included.</li>
+            <li>The <b>rows</b> as of the end of the full or differential backup chosen.</li>
+            <li>Optionally a clustered <b>columnstore</b> index, created before the load.</li>
+            <li class="no">Not restored: other indexes, constraints, triggers, permissions. Log backups are not applied.</li>
+          </ul>
+        </div>
+        <div>
+          <h2>Safe by design</h2>
+          <ul class="checks">
+            <li>Only a table restored earlier by FastRestore can be overwritten, after a confirmation that lists it.</li>
+            <li>FastRestore never drops a table it did not create.</li>
+            <li>No SQL Server instance in between: the backup is read by FastTransfer, not restored.</li>
+            <li>The extension's assemblies, engine and install script are signed by Architecture &amp; Performance.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Powered by FastTransfer</h2>
+        <p class="intro">
+          The backups are read by <a href="https://fasttransfer.arpe.io">FastTransfer</a> and its ArpeMSBackup ADBC
+          driver, then bulk loaded by the ArpeMSSQL driver: in parallel, compressed backups and striped backups
+          included. FastTransfer and the ADBC drivers are commercial products of <a href="https://arpe.io">arpe.io</a>,
+          licensed separately and not included; the extension itself is open source.
+        </p>
+        <div class="actions" style="justify-content: flex-start">
+          <a class="btn primary" href="install.html">Install and configure</a>
+          <a class="btn" href="https://fasttransfer.arpe.io">About FastTransfer</a>
+          <a class="btn" href="https://arpe.io/get-trial?product=FastTransfer">Get a trial license</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>SSMS FastRestore · Apache-2.0 · by <a href="https://arpe.io">Architecture &amp; Performance</a></span>
+      <nav aria-label="Footer">
+        <a href="https://arpe.io">arpe.io</a>
+        <a href="https://fasttransfer.arpe.io">FastTransfer</a>
+        <a href="https://github.com/aetperf/SSMS-FastRestore">GitHub</a>
+        <a href="https://github.com/aetperf/SSMS-FastRestore/releases">Releases</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
