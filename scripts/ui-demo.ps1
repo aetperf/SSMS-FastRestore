@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Records the two videos of the README (animated GIFs) and takes its screenshots, on a live test instance.
+  Records the three videos of the README (animated GIFs) and takes its screenshots, on a live test instance.
 
 .DESCRIPTION
   Runs tests\FastRestore.UI.Live in --demo mode: the FastRestore windows, outside SSMS, with the extension's real
@@ -15,7 +15,12 @@
   - table-restore.gif: dbo.supplier from the last differential, into the schema restore. With SSMS 22 running and
     its Object Explorer connected to the instance, it starts there: tpch_100 and Tables expanded, a right-click on
     the table, the FastRestore entry (real mouse input: do not touch the mouse); the wizard then opens where SSMS
-    opens it, run by the harness (its FastTransfer output carries no personal data).
+    opens it, run by the harness (its FastTransfer output carries no personal data);
+  - backupset-restore.gif: the 7 files of C:\MSBAKTEST\NOCOMPRESS (tpch_100, a full in 6 stripes and a differential)
+    added in the Windows file dialog (its navigation pane, which shows the user's folders, is painted over; the folder
+    is opened off camera), the last differential, nation, region and customer into the schema restore. With SSMS 22
+    running and its Object Explorer connected, it starts there: a right-click on Databases, the FastRestore Tables
+    from BackupSet... entry (real mouse input: do not touch the mouse or the keyboard).
   The windows stay on top while recording (about two minutes): do not cover them. The tables of an earlier take are
   dropped first, only if FastRestore created them. The FastTransfer output shown carries no personal data.
   The GIFs, made lighter (--shrink: fewer frames during the camera moves; the recordings stay in the output folder
@@ -23,12 +28,13 @@
 
 .EXAMPLE
   .\scripts\ui-demo.ps1 -FastTransfer D:\FastTransfer\preview\FastTransfer.exe -License D:\FastTransfer\latest\FastTransfer.lic
+  .\scripts\ui-demo.ps1 -FastTransfer D:\FastTransfer\latest\FastTransfer.exe -License D:\FastTransfer\latest\FastTransfer.lic -Only files
 #>
 param(
     [Parameter(Mandatory)] [string] $FastTransfer,
     [Parameter(Mandatory)] [string] $License,
     [string] $Server = 'localhost\SS2025',
-    [ValidateSet('', 'database', 'table')] [string] $Only = '',
+    [ValidateSet('', 'database', 'table', 'files')] [string] $Only = '',
     [string] $Output = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\ui-demo')
 )
 $ErrorActionPreference = 'Stop'

@@ -32,14 +32,18 @@ public sealed class BackupFileSets
         Sets.Where(s => s.IsFull || s.IsDifferential).Select(s => s.DatabaseName).Where(n => n.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
 
-    public static BackupFileSets From(IEnumerable<BackupSetRow> rows)
+    /// <param name="state">What this machine sees of a file: the size of a backup is that of its files, summed (the driver
+    /// does not tell it); more than the backup when its files hold other backups too.</param>
+    /// <param name="compressed">Whether a file is a compressed backup (<see cref="IsCompressedFile"/>), null if unknown.</param>
+    public static BackupFileSets From(IEnumerable<BackupSetRow> rows, Func<string, BackupFileState>? state = null, Func<string, bool?>? compressed = null)
     {
         var sets = new List<BackupSetRecord>();
         var families = new List<MediaFamilyRecord>();
         var problems = new List<string>();
         var mediaDone = new HashSet<int>();
+        List<BackupSetRow> all = rows.ToList();
         int id = 0;
-        foreach (BackupSetRow row in rows.OrderBy(r => r.MediaSet).ThenBy(r => r.Position ?? 0))
+        foreach (BackupSetRow row in all.OrderBy(r => r.MediaSet).ThenBy(r => r.Position ?? 0))
         {
             if (!string.IsNullOrEmpty(row.Problem))
             {
@@ -60,6 +64,9 @@ public sealed class BackupFileSets
                 problems.Add($"{row.Files}: no backup set in this file.");
                 continue;
             }
+
+            string[] media = (row.Files ?? string.Empty).Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            long?[] lengths = state is null ? Array.Empty<long?>() : media.Select(f => state(f) is { Exists: true } s ? s.Length : null).ToArray();
             sets.Add(new BackupSetRecord
             {
                 DatabaseName = row.DatabaseName ?? string.Empty,
@@ -76,10 +83,32 @@ public sealed class BackupFileSets
                 IsDamaged = !row.Complete,
                 ServerName = row.ServerName,
                 SoftwareVersion = row.SoftwareVersion,
+                CompressedSize = lengths.Length > 0 && lengths.All(l => l is not null) ? lengths.Sum() : null,
+                Compressed = media.Length > 0 ? compressed?.Invoke(media[0]) : null,
             });
         }
 
         return new BackupFileSets(sets, families, problems);
+    }
+
+    /// <summary>
+    /// A compressed backup file starts with <c>MSSQLBAK</c>, an uncompressed one with the tape header <c>TAPE</c>; null when
+    /// the file cannot be read or is neither.
+    /// </summary>
+    public static bool? IsCompressedFile(string path)
+    {
+        try
+        {
+            using var stream = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite);
+            var head = new byte[8];
+            int read = stream.Read(head, 0, head.Length);
+            string text = System.Text.Encoding.ASCII.GetString(head, 0, read);
+            return text == "MSSQLBAK" ? true : text.StartsWith("TAPE", StringComparison.Ordinal) ? false : null;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return null;
+        }
     }
 
     /// <summary>msdb's <c>type</c>: <c>D</c> full, <c>I</c> differential, <c>L</c> log, <c>F</c> file, filegroup or partial.</summary>
