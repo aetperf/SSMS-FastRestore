@@ -93,6 +93,8 @@ pre code { background: none; padding: 0; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
 .note { font-size: 14px; color: var(--muted); margin-top: 14px; }
+.note.download { line-height: 1.7; }
+.note .hash { font-size: 12px; overflow-wrap: anywhere; }
 
 .shot {
   display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line);

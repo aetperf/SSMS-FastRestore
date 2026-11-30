@@ -1,15 +1,22 @@
 name: Pages
 
 # The GitHub Pages site: site/ (hand-written HTML and CSS, no build) with the README's images (docs/images) copied
-# into images/. Only what is in site/ and docs/images is published: not the specification nor the sources.
-# Runs only when the site or its images change; Pages must be set to "GitHub Actions" in Settings > Pages.
+# into images/, and the files of the latest final release in download/ (scripts/site-downloads.ps1: the site is
+# public, the repository and its releases may not be), their version, size and SHA-256 filled into the pages.
+# Only that is published: not the specification nor the sources.
+# Runs when the site or its images change, and after each run of the Release workflow (a release created with the
+# workflow's token starts no "release" event); Pages must be set to "GitHub Actions" in Settings > Pages.
 on:
   push:
     branches: [main]
     paths:
       - 'site/**'
       - 'docs/images/**'
+      - 'scripts/site-downloads.ps1'
       - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +28,8 @@ concurrency:
 
 jobs:
   deploy:
+    # After a release: only when it succeeded (a preview leaves the files of the latest final release in place).
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -39,7 +48,15 @@ jobs:
           cp -r site/. _site/
           cp docs/images/*.png docs/images/*.gif _site/images/
           touch _site/.nojekyll
-          ls -R _site
+
+      - name: The files of the latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ./scripts/site-downloads.ps1 -Site _site
+          Get-ChildItem _site -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path _site).Path.Length + 1) }
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 

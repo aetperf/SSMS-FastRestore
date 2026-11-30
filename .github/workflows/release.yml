@@ -308,8 +308,9 @@ jobs:
           $notes = @"
           SSMS FastRestore $env:NAME (VSIX version $env:VERSION)$(if ($env:PREVIEW -eq 'true') { ', preview release' }).
 
-          Restores tables from SQL Server full and differential backups, from the Object Explorer of SSMS, with FastTransfer
-          (commercial, licensed separately, not included: FastTransfer 1.1.0 or later, signed by Architecture & Performance).
+          Restores tables from SQL Server full and differential backups, and on demand as of the end of a log backup, from
+          the Object Explorer of SSMS, with FastTransfer (commercial, licensed separately, not included: FastTransfer 1.1.0
+          or later, 1.1.5 to apply log backups, signed by Architecture & Performance).
           $signature
 
           **SSMS 22 / 21**: close SSMS, then open ``FastRestore-$env:NAME.vsix`` (or run the ``VSIXInstaller.exe`` of SSMS,
