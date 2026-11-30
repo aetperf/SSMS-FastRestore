@@ -52,6 +52,13 @@ changes. The driver refuses by name what it cannot read as of the end of a log b
 transaction still open there for instance: choose a later log backup, or a full or differential one. A point inside
 a log backup (a time of your choice) is not offered.
 
+In the video, most of `dbo.orders` was deleted by mistake just after the log backup of 22:01: that log backup is
+chosen, and the table comes back as it was then, with its 251,050 orders.
+
+![Restoring a table as of the end of a log backup](docs/images/logs-restore.gif)
+
+![The log backups of the day, Apply log backups ticked](docs/images/logs-1-point.png)
+
 ### Restore several tables, or dropped tables
 
 In a minute: `nation`, `region` and `part` of `tpch_100`, from its last differential backup, into the schema

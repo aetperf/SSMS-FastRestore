@@ -81,6 +81,24 @@
         </p>
         <img class="shot narrow" src="images/table-1-point.png" width="841" height="578" loading="lazy"
              alt="The calendar of backups, with the restorable points in green">
+
+        <div class="demo" style="margin-top: 48px">
+          <h3>Closer to the mistake: apply log backups</h3>
+          <p>
+            A <code>DELETE</code> with the wrong <code>WHERE</code> just after the log backup of 22:01, and the last
+            full backup at 21:40: tick <b>Apply log backups</b> and the log backups of the database join the list (▲)
+            and the time line of the day. Choose the last one before the mistake: the table is read from the full or differential backup before
+            it, with the log backups that follow applied in order, and restored as it was at the end of that log
+            backup.
+          </p>
+          <p>
+            Off by default: without the box, a restore point is the end of a full or differential backup. It needs
+            FastTransfer 1.1.5 or later. A log backup is greyed out, with the reason, when the chain to it is broken or
+            when its file also holds a later log backup.
+          </p>
+          <img class="shot" src="images/logs-restore.gif" width="1200" height="787" loading="lazy"
+               alt="dbo.orders restored as of the last log backup before a DELETE, with Apply log backups ticked">
+        </div>
       </div>
     </section>
 

@@ -58,14 +58,16 @@ internal static partial class Program
     /// With <paramref name="onDatabase"/>, right-clicks tpch_100 itself, the camera zooms on the context menu and points
     /// at the database entry.
     /// </summary>
+    /// <param name="databaseName">The database (tpch_100 by default); <paramref name="tableName"/> the dbo table of the table video.</param>
     /// <returns>The screen point of the menu entry, where the click is shown.</returns>
-    private static async Task<System.Drawing.PointF> ObjectExplorerIntroAsync(SsmsScene scene, System.Drawing.Rectangle region, string file, bool onDatabase = false)
+    private static async Task<System.Drawing.PointF> ObjectExplorerIntroAsync(SsmsScene scene, System.Drawing.Rectangle region, string file, bool onDatabase = false,
+        string databaseName = DemoDatabase, string tableName = DemoSingleTable)
     {
         using var tree = new RemoteTreeView(scene.Tree);
         IntPtr server = tree.Roots().First();
         IntPtr databases = tree.Find(server, t => t == "Databases");
-        IntPtr database = tree.Find(databases, t => t == DemoDatabase);
-        if (databases == IntPtr.Zero || database == IntPtr.Zero) throw new InvalidOperationException("tpch_100 is not in Object Explorer (connect it to the test instance, Databases expanded).");
+        IntPtr database = tree.Find(databases, t => t == databaseName);
+        if (databases == IntPtr.Zero || database == IntPtr.Zero) throw new InvalidOperationException($"{databaseName} is not in Object Explorer (connect it to the test instance, Databases expanded; refresh Databases for a database created since).");
 
         // SSMS in front (an Alt press lets a background process do it), no menu left open by a failed take.
         Key(VkMenu);
@@ -87,7 +89,7 @@ internal static partial class Program
             MouseButton(RightDown, RightUp);
             await InvokeAsync(await WaitMenuEntryAsync("Refresh", near: node));
             await Task.Delay(2500);
-            database = tree.Find(databases, t => t == DemoDatabase);
+            database = tree.Find(databases, t => t == databaseName);
             earlierTables = tree.Find(database, t => t == "Tables");
         }
 
@@ -129,7 +131,7 @@ internal static partial class Program
         IntPtr tables = await WaitChildAsync(tree, database, "Tables");
         await Task.Delay(900);
         await DoubleClickItemAsync(tree, tables);
-        IntPtr table = await WaitChildAsync(tree, tables, "dbo." + DemoSingleTable);
+        IntPtr table = await WaitChildAsync(tree, tables, "dbo." + tableName);
         await Task.Delay(1200);
 
         RemoteTreeView.RECT rect = tree.TextRect(table);

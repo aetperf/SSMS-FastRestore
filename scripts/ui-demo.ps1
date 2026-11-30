@@ -21,6 +21,12 @@
     is opened off camera), the last differential, nation, region and customer into the schema restore. With SSMS 22
     running and its Object Explorer connected, it starts there: a right-click on Databases, the FastRestore Tables
     from BackupSet... entry (real mouse input: do not touch the mouse or the keyboard).
+  - logs-restore.gif, with -Only logs alone (not part of a run without -Only): "Apply log backups" in the table
+    assistant, on the database sales that scripts\ui-demo-logs-db.ps1 builds (a full backup, a log backup every few
+    minutes, most of dbo.orders deleted by mistake in between). The box is ticked, the last log backup before the
+    mistake is chosen and dbo.orders is restored as it was then into the schema restore. With SSMS 22 running and its
+    Object Explorer connected (sales in view under Databases), it starts there as the table video does (real mouse
+    input: do not touch the mouse); without SSMS, the window alone is filmed.
   The windows stay on top while recording (about two minutes): do not cover them. The tables of an earlier take are
   dropped first, only if FastRestore created them. The FastTransfer output shown carries no personal data.
   The GIFs, made lighter (--shrink: fewer frames during the camera moves; the recordings stay in the output folder
@@ -29,12 +35,13 @@
 .EXAMPLE
   .\scripts\ui-demo.ps1 -FastTransfer D:\FastTransfer\preview\FastTransfer.exe -License D:\FastTransfer\latest\FastTransfer.lic
   .\scripts\ui-demo.ps1 -FastTransfer D:\FastTransfer\latest\FastTransfer.exe -License D:\FastTransfer\latest\FastTransfer.lic -Only files
+  .\scripts\ui-demo-logs-db.ps1; .\scripts\ui-demo.ps1 -FastTransfer D:\FastTransfer\latest\FastTransfer.exe -License D:\FastTransfer\latest\FastTransfer.lic -Only logs
 #>
 param(
     [Parameter(Mandatory)] [string] $FastTransfer,
     [Parameter(Mandatory)] [string] $License,
     [string] $Server = 'localhost\SS2025',
-    [ValidateSet('', 'database', 'table', 'files')] [string] $Only = '',
+    [ValidateSet('', 'database', 'table', 'files', 'logs')] [string] $Only = '',
     [string] $Output = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\ui-demo')
 )
 $ErrorActionPreference = 'Stop'
