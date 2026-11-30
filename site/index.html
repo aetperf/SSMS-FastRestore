@@ -55,16 +55,22 @@
             <h3>From a table</h3>
             <p>That one table, for rows deleted or updated by mistake. A summary shows the DDL and the command first.</p>
             <span class="where">Right-click the table → <b>FastRestore Table from Backups...</b></span>
+            <img class="menu" src="images/menu-table.png" width="445" height="219" loading="lazy"
+                 alt="The context menu of a table in Object Explorer, with FastRestore Table from Backups... first">
           </div>
           <div class="card">
             <h3>From a database</h3>
             <p>Any tables found in the backup, several at once, dropped ones included: a set of tables, a whole schema.</p>
             <span class="where">Right-click the database → <b>FastRestore Tables from Backups...</b></span>
+            <img class="menu" src="images/menu-database.png" width="411" height="243" loading="lazy"
+                 alt="The context menu of a database in Object Explorer, with FastRestore Tables from Backups... first">
           </div>
           <div class="card">
             <h3>From backup files</h3>
             <p>A backup of another server copied here, or one that msdb does not record: add its files and go.</p>
             <span class="where">Right-click <b>Databases</b> → <b>FastRestore Tables from BackupSet...</b></span>
+            <img class="menu" src="images/menu-databases-folder.png" width="525" height="212" loading="lazy"
+                 alt="The context menu of the Databases folder in Object Explorer, with FastRestore Tables from BackupSet... first">
           </div>
         </div>
       </div>
@@ -81,6 +87,25 @@
         </p>
         <img class="shot narrow" src="images/table-1-point.png" width="841" height="578" loading="lazy"
              alt="The calendar of backups, with the restorable points in green">
+
+        <div class="demo" style="margin-top: 48px">
+          <h3>Closer to the mistake: apply log backups</h3>
+          <p>
+            A <code>DELETE</code> with the wrong <code>WHERE</code> just after the log backup of 22:01, and the last
+            full backup at 21:40: tick <b>Apply log backups</b> and the log backups of the database join the list (▲)
+            and the time line of the day. Choose the last one before the mistake: the table is read from the full or differential backup before
+            it, with the log backups that follow applied in order, and restored as it was at the end of that log
+            backup. In the video, the restored table then shows in Object Explorer, and a count of both tables tells
+            the story: 2,157 orders left, 251,050 restored.
+          </p>
+          <p>
+            Off by default: without the box, a restore point is the end of a full or differential backup. It needs
+            FastTransfer 1.1.5 or later. A log backup is greyed out, with the reason, when the chain to it is broken or
+            when its file also holds a later log backup.
+          </p>
+          <img class="shot" src="images/logs-restore.gif" width="1200" height="787" loading="lazy"
+               alt="dbo.orders restored as of the last log backup before a DELETE, with Apply log backups ticked">
+        </div>
       </div>
     </section>
 

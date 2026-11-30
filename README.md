@@ -34,6 +34,15 @@ Then set FastTransfer.exe and its license in **Tools › Options › FastRestore
 | Tables | any of the tables **in the backup**, several at once, **dropped ones included** | that table |
 | For | tables dropped by mistake, a set of tables, a whole schema | rows deleted or updated by mistake in one table |
 
+The FastRestore entry is the first one of the context menu: of a table, of a database, and of the **Databases** folder
+for backup files ([below](#restore-tables-from-backup-files)).
+
+<p>
+  <img src="docs/images/menu-table.png" alt="The context menu of a table, FastRestore Table from Backups... first" width="32%">
+  <img src="docs/images/menu-database.png" alt="The context menu of a database, FastRestore Tables from Backups... first" width="32%">
+  <img src="docs/images/menu-databases-folder.png" alt="The context menu of the Databases folder, FastRestore Tables from BackupSet... first" width="32%">
+</p>
+
 Both start with the same step: a calendar of the backups recorded in `msdb`. A day with a restore point that can be
 read is marked in green (■ a full backup, ● a differential with its full). On the right, every backup of the day:
 the grey ones cannot be read, with the reason (file overwritten by a later backup, missing, on tape or URL...).
@@ -51,6 +60,14 @@ the log on the pages it reads); with an older one the box is greyed. It is off b
 changes. The driver refuses by name what it cannot read as of the end of a log backup, a table changed by a
 transaction still open there for instance: choose a later log backup, or a full or differential one. A point inside
 a log backup (a time of your choice) is not offered.
+
+In the video, most of `dbo.orders` was deleted by mistake just after the log backup of 22:01: that log backup is
+chosen, and the table comes back as it was then. Back in SSMS: the restored table in the refreshed list, its first
+rows, then both tables counted: 2,157 orders left in `dbo.orders`, 251,050 in the restored one.
+
+![Restoring a table as of the end of a log backup](docs/images/logs-restore.gif)
+
+![The log backups of the day, Apply log backups ticked](docs/images/logs-1-point.png)
 
 ### Restore several tables, or dropped tables
 

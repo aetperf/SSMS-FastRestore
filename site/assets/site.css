@@ -113,6 +113,7 @@ h3 { font-size: 20px; margin: 28px 0 8px; }
 .card h3 { margin: 0 0 6px; font-size: 17px; }
 .card p { margin: 0; color: var(--muted); font-size: 15px; }
 .card .where { display: block; margin-top: 12px; font-size: 14px; color: var(--text); }
+.card img.menu { display: block; width: 100%; height: auto; margin-top: 14px; border: 1px solid var(--line); border-radius: 6px; }
 
 .demo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 0 0 40px; }
 .demo:last-child { margin-bottom: 0; }

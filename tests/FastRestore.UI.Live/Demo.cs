@@ -58,8 +58,11 @@ internal static partial class Program
         {
             try
             {
-                // 5th argument: "database", "table" or "files" for one video only.
+                // 5th argument: "database", "table" or "files" for one video only; "logs" for the video of "Apply log
+                // backups", which is on another database (DemoLogs.cs) and is recorded only when asked for.
                 string only = args.Length > 4 ? args[4] : string.Empty;
+                if (only == "logs") await LogsDemo();
+                if (only == "menus") await MenusDemo();
                 if (only is "" or "database") await DatabaseDemo();
                 if (only is "" or "table") await TableDemo();
                 if (only is "" or "files") await BackupFilesDemo();
