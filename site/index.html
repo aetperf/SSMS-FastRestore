@@ -29,13 +29,17 @@
     <div class="hero wrap">
       <h1>Restore <span>tables</span>, not databases</h1>
       <p class="lead">
-        An extension for SQL Server Management Studio that brings tables back from SQL Server full and differential
-        backups, next to the live ones, without restoring the database. Right-click, pick a backup, done.
+        An extension for SQL Server Management Studio that brings tables back from SQL Server full, differential and
+        log backups, next to the live ones, without restoring the database. Right-click, pick a backup, done.
       </p>
       <div class="actions">
-        <a class="btn primary" href="https://github.com/aetperf/SSMS-FastRestore/releases/latest">Download the extension</a>
+        <a class="btn primary" href="download/@VSIX@" download>Download FastRestore @VERSION@</a>
         <a class="btn" href="https://arpe.io/get-trial?product=FastTransfer">Get a FastTransfer trial</a>
       </div>
+      <p class="note download">
+        <code>@VSIX@</code> · @VSIX_SIZE@ · for SSMS 22 and 21 (SSMS 20: <a href="install.html#extension">Install</a>)<br>
+        SHA-256 <code class="hash">@VSIX_SHA256@</code>
+      </p>
       <p class="note">For SSMS 22, 21 and 20 · open source (Apache-2.0) · reads backups with
         <a href="https://fasttransfer.arpe.io">FastTransfer</a></p>
       <img class="shot" src="images/database-restore.gif" width="1200" height="707"
