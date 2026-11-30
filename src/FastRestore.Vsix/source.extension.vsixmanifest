@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="FastRestore.4e7ba7c9-3a49-4610-9a4b-bd625332289c" Version="0.2.1" Language="en-US" Publisher="ARPE" />
+    <Identity Id="FastRestore.4e7ba7c9-3a49-4610-9a4b-bd625332289c" Version="0.3.0" Language="en-US" Publisher="ARPE" />
     <DisplayName>SSMS FastRestore</DisplayName>
     <Description xml:space="preserve">Restore single tables from SQL Server full and differential backups, without restoring the database, from the Object Explorer of SSMS. Uses FastTransfer (commercial, licensed separately, not included).</Description>
     <MoreInfo>https://github.com/aetperf/SSMS-FastRestore</MoreInfo>
