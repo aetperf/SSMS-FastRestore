@@ -62,6 +62,7 @@ internal static partial class Program
                 // backups", which is on another database (DemoLogs.cs) and is recorded only when asked for.
                 string only = args.Length > 4 ? args[4] : string.Empty;
                 if (only == "logs") await LogsDemo();
+                if (only == "menus") await MenusDemo();
                 if (only is "" or "database") await DatabaseDemo();
                 if (only is "" or "table") await TableDemo();
                 if (only is "" or "files") await BackupFilesDemo();

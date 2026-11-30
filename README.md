@@ -34,6 +34,15 @@ Then set FastTransfer.exe and its license in **Tools › Options › FastRestore
 | Tables | any of the tables **in the backup**, several at once, **dropped ones included** | that table |
 | For | tables dropped by mistake, a set of tables, a whole schema | rows deleted or updated by mistake in one table |
 
+The FastRestore entry is the first one of the context menu: of a table, of a database, and of the **Databases** folder
+for backup files ([below](#restore-tables-from-backup-files)).
+
+<p>
+  <img src="docs/images/menu-table.png" alt="The context menu of a table, FastRestore Table from Backups... first" width="32%">
+  <img src="docs/images/menu-database.png" alt="The context menu of a database, FastRestore Tables from Backups... first" width="32%">
+  <img src="docs/images/menu-databases-folder.png" alt="The context menu of the Databases folder, FastRestore Tables from BackupSet... first" width="32%">
+</p>
+
 Both start with the same step: a calendar of the backups recorded in `msdb`. A day with a restore point that can be
 read is marked in green (■ a full backup, ● a differential with its full). On the right, every backup of the day:
 the grey ones cannot be read, with the reason (file overwritten by a later backup, missing, on tape or URL...).

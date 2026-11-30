@@ -27,6 +27,9 @@
     mistake is chosen and dbo.orders is restored as it was then into the schema restore. With SSMS 22 running and its
     Object Explorer connected (sales in view under Databases), it starts there as the table video does (real mouse
     input: do not touch the mouse); without SSMS, the window alone is filmed.
+  - menu-table.png, menu-database.png, menu-databases-folder.png, with -Only menus alone: the context menu of Object
+    Explorer with its FastRestore entry, from a table (sales.dbo.orders), a database (sales) and the Databases folder.
+    SSMS 22 running and connected, the database sales there (scripts\ui-demo-logs-db.ps1); real mouse input.
   The windows stay on top while recording (about two minutes): do not cover them. The tables of an earlier take are
   dropped first, only if FastRestore created them. The FastTransfer output shown carries no personal data.
   The GIFs, made lighter (--shrink: fewer frames during the camera moves; the recordings stay in the output folder
@@ -41,7 +44,7 @@ param(
     [Parameter(Mandatory)] [string] $FastTransfer,
     [Parameter(Mandatory)] [string] $License,
     [string] $Server = 'localhost\SS2025',
-    [ValidateSet('', 'database', 'table', 'files', 'logs')] [string] $Only = '',
+    [ValidateSet('', 'database', 'table', 'files', 'logs', 'menus')] [string] $Only = '',
     [string] $Output = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\ui-demo')
 )
 $ErrorActionPreference = 'Stop'
