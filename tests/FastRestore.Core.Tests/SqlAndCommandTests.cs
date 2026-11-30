@@ -160,6 +160,112 @@ public class SqlAndCommandTests
     }
 
     [Fact]
+    public void The_log_is_kept_out_of_the_table_when_FastTransfer_knows_the_option()
+    {
+        var request = new FastTransferRequest
+        {
+            Point = Point(@"D:\Backups\Sales\s1.bak", @"D:\Backups\Sales\s2.bak"),
+            SourceSchema = "dbo", SourceTable = "Orders",
+            TargetServer = @"localhost\SS2025", TargetDatabase = "Sales", TargetSchema = "dbo", TargetTable = "Orders_r",
+            LicensePath = @"C:\FT\FastTransfer.lic",
+        };
+
+        // An older driver refuses an option it does not know: nothing changes for it.
+        Assert.DoesNotContain("--sourceconnectstring", FastTransferCommand.Arguments(request));
+
+        request.KeepLogOut = true;
+        var args = FastTransferCommand.Arguments(request).ToList();
+        Assert.Equal(
+            @"adbc.arpemsbackup.path=D:\Backups\Sales;adbc.arpemsbackup.file=""s1.bak;s2.bak"";adbc.arpemsbackup.restore_log=false",
+            args[args.IndexOf("--sourceconnectstring") + 1]);
+        Assert.DoesNotContain("--sourceserver", args); // FastTransfer refuses it with --sourceconnectstring
+        Assert.Equal("s1.bak;s2.bak", args[args.IndexOf("--sourcedatabase") + 1]);
+
+        Assert.Equal(@"adbc.arpemsbackup.path=D:\b;adbc.arpemsbackup.file=a.bak;adbc.arpemsbackup.restore_log=false", FastTransferCommand.SourceConnectString(@"D:\b", "a.bak"));
+    }
+
+    [Fact]
+    public void A_log_point_gives_its_files_by_their_paths_and_asks_for_the_log()
+    {
+        var sets = new List<BackupSetRecord>();
+        var families = new List<MediaFamilyRecord>();
+        BackupSetRecord Add(char type, int id, string file, decimal? first, decimal last)
+        {
+            var set = new BackupSetRecord { DatabaseName = "Sales", SetId = id, BackupSetUuid = Guid.NewGuid(), Type = type, FinishDate = new DateTime(2026, 11, 20, id, 0, 0), Position = 1, MediaSetId = id, FirstLsn = first, LastLsn = last };
+            sets.Add(set);
+            families.Add(new MediaFamilyRecord { MediaSetId = id, FamilySequenceNumber = 1, DeviceType = 2, PhysicalDeviceName = file });
+            return set;
+        }
+
+        Add('D', 1, @"D:\Backups\FULL\s.bak", 95, 100);
+        Add('L', 2, @"D:\Backups\LOG\s1.trn", 90, 150);
+        BackupSetRecord last = Add('L', 3, @"D:\Backups\LOG\s2.trn", 150, 200);
+        RestorePoint point = RestorePointPlanner.Plan(sets, families, _ => new BackupFileState(true, new DateTime(2026, 11, 21)), "Sales", null, withLogs: true).Single(p => p.Set == last);
+
+        var request = new FastTransferRequest
+        {
+            Point = point, SourceSchema = "dbo", SourceTable = "Orders",
+            TargetServer = @"localhost\SS2025", TargetDatabase = "Sales", TargetSchema = "dbo", TargetTable = "Orders_r", LicensePath = @"C:\FT\FastTransfer.lic",
+        };
+        var args = FastTransferCommand.Arguments(request).ToList();
+        Assert.Equal(
+            @"adbc.arpemsbackup.path=""D:\Backups\FULL\s.bak;D:\Backups\LOG\s1.trn;D:\Backups\LOG\s2.trn"";adbc.arpemsbackup.restore_log=true",
+            args[args.IndexOf("--sourceconnectstring") + 1]);
+        Assert.DoesNotContain("--sourceserver", args);
+        Assert.Equal("s.bak", args[args.IndexOf("--sourcedatabase") + 1]);
+
+        // The driver names the full backup the log is applied to, not the log backup chosen.
+        Assert.Null(VersionCheck.Problem("2026-11-20 01:00:00", point));
+        Assert.Contains("not the full backup the log backups are applied to", VersionCheck.Problem("2026-11-19 01:00:00", point));
+    }
+
+    [Fact]
+    public void The_log_must_be_applied_up_to_the_log_backup_chosen()
+    {
+        var full = new BackupSetRecord { DatabaseName = "Sales", SetId = 1, BackupSetUuid = Guid.NewGuid(), Type = 'D', FinishDate = new DateTime(2026, 11, 20, 1, 0, 0), Position = 1, MediaSetId = 1, FirstLsn = 46000000030000001m, LastLsn = 46000000036000001m };
+        var log = new BackupSetRecord { DatabaseName = "Sales", SetId = 2, BackupSetUuid = Guid.NewGuid(), Type = 'L', FinishDate = new DateTime(2026, 11, 20, 2, 0, 0), Position = 1, MediaSetId = 2, FirstLsn = 46000000030000001m, LastLsn = 46000000040200001m };
+        var families = new List<MediaFamilyRecord>
+        {
+            new() { MediaSetId = 1, FamilySequenceNumber = 1, DeviceType = 2, PhysicalDeviceName = @"D:\b\s.bak" },
+            new() { MediaSetId = 2, FamilySequenceNumber = 1, DeviceType = 2, PhysicalDeviceName = @"D:\b\s1.trn" },
+        };
+        RestorePoint point = RestorePointPlanner.Plan(new[] { full, log }, families, _ => new BackupFileState(true, new DateTime(2026, 11, 21)), "Sales", null, withLogs: true).Single(p => p.Set == log);
+        Assert.True(point.IsRestorable, point.Describe());
+
+        // msdb's last_lsn 46000000040200001 is 0000002E:00000192:0001, the record after the last one of the log backup.
+        Assert.Equal(46000000040200001m, BackupFileSets.HexLsn("0000002E:00000192:0001"));
+        Assert.Null(BackupFileSets.HexLsn("not an LSN"));
+        Assert.Null(VersionCheck.Problem("2026-11-20 01:00:00", point, "0000002E:00000191:0003"));
+        Assert.Null(VersionCheck.Problem("2026-11-20 01:00:00", point, null)); // a driver that does not say
+        Assert.Contains("past the end of the log backup chosen", VersionCheck.Problem("2026-11-20 01:00:00", point, "0000002E:00000192:0001"));
+        Assert.Contains("before the log backup chosen", VersionCheck.Problem("2026-11-20 01:00:00", point, "0000002D:00000010:0001"));
+
+        // A full or differential point: the LSN is not looked at.
+        Assert.Null(VersionCheck.Problem("2026-11-20 01:00:00", Point(@"D:\Backups\Sales\s1.bak"), "0000002E:00000192:0001"));
+    }
+
+    [Theory]
+    [InlineData("1.1.3.0", false)]
+    [InlineData("1.1.4.0", true)]
+    [InlineData("1.2.0.0", true)]
+    public void FastTransfer_1_1_4_knows_restore_log(string version, bool expected)
+    {
+        var installation = FastTransferInstallation.Inspect(@"C:\FT\FastTransfer.exe", null, _ => true, _ => Version.Parse(version));
+        Assert.True(installation.IsUsable);
+        Assert.Equal(expected, installation.KeepsLogOut);
+    }
+
+    [Theory]
+    [InlineData("1.1.4.0", false)] // ArpeMSBackup 0.8.0 knows restore_log and refuses true
+    [InlineData("1.1.5.0", true)]
+    [InlineData("1.2.0.0", true)]
+    public void FastTransfer_1_1_5_applies_log_backups(string version, bool expected)
+    {
+        var installation = FastTransferInstallation.Inspect(@"C:\FT\FastTransfer.exe", null, _ => true, _ => Version.Parse(version));
+        Assert.Equal(expected, installation.AppliesLog);
+    }
+
+    [Fact]
     public void FastTransfer_log_settings_are_valid_json_with_a_short_console_line()
     {
         using var json = System.Text.Json.JsonDocument.Parse(FastTransferLogSettings.Json);
@@ -246,7 +352,7 @@ public class SqlAndCommandTests
         Version? version = new Version(1, 1, 0, 0);
         FastTransferInstallation Inspect(string? lic = null) => FastTransferInstallation.Inspect(@"C:\FT\FastTransfer.exe", lic, files.Contains, _ => version);
 
-        Assert.Contains("licence", Inspect().Problem);
+        Assert.Contains("license", Inspect().Problem);
 
         files.Add(@"C:\FT\FastTransfer.lic");
         FastTransferInstallation ok = Inspect();

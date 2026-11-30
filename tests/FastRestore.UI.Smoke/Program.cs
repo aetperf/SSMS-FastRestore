@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FastRestore.Core;
+using FastRestore.Core.Backups;
 using FastRestore.Core.Restore;
 using FastRestore.Core.Sql;
 using FastRestore.UI;
@@ -45,9 +46,13 @@ internal static partial class Program
         {
             try
             {
-                await DriverScenario();
-                await DatabaseScenario();
-                await TableScenario();
+                // A third argument runs one scenario only (a change to one screen is checked on that screen).
+                string only = args.Length > 2 ? args[2] : string.Empty;
+                if (only is "" or "driver") await DriverScenario();
+                if (only is "" or "database") await DatabaseScenario();
+                if (only is "" or "logs") await LogsScenario();
+                if (only is "" or "table") await TableScenario();
+                if (only is "" or "files") await FilesScenario();
             }
             catch (Exception ex)
             {
@@ -60,6 +65,70 @@ internal static partial class Program
             }
         };
         return app.Run();
+    }
+
+    /// <summary>"Apply log backups" on the screen of the calendar: the log backups on the time line, the end of one chosen.</summary>
+    private static async Task LogsScenario()
+    {
+        var node = ObjectExplorerNode.FromNavigationContext(@"Server[@Name='localhost\SS2025']/Database[@Name='SalesDb']");
+        var model = new DatabaseRestoreViewModel(new FakeBackend(), node);
+        var window = new DatabaseRestoreWindow(model);
+        Show(window);
+        RestorePointPickerViewModel picker = model.Picker;
+
+        await Until(() => !model.IsBusy && picker.SelectedPoint is not null, "a restore point is selected");
+        Check(picker.CanApplyLogs && !picker.ApplyLogs, "log backups can be applied, and are not unless asked");
+        Check(picker.TimelinePoints.Count > 0 && picker.TimelinePoints.All(p => p.Point.Kind != RestorePointKind.Log), "the time line shows the backups of the day, without log backups");
+        DateTime differentialDay = picker.SelectedDate!.Value;
+
+        picker.ApplyLogs = true;
+        await Until(() => !model.IsBusy && picker.Days.Count == 4, "the log backups are read: today has points too");
+        Check(picker.SelectedDate == differentialDay, "the day chosen is kept");
+        Check(picker.TimelinePoints.Any(p => p.Point.Kind == RestorePointKind.Log), "the log backups of the day are on the time line");
+        Check(picker.Days[DateTime.Today].Mark == DayMark.Log, "a day whose latest point is a log backup has its own mark");
+        Check(picker.PointsSummary.Contains("log"), "the summary counts the log backups: " + picker.PointsSummary);
+        await Snapshot(window, "logs-1-day");
+
+        // The chain: a log backup after a differential is applied to it; after a lost log backup, nothing until the next differential.
+        picker.SelectedDate = DateTime.Today.AddDays(-2);
+        List<PointItem> day = picker.TimelinePoints.ToList();
+        PointItem afterDiff = day.First(p => p.Point.Kind == RestorePointKind.Log && p.Point.FinishDate.Hour == 3 && p.Point.FinishDate.Minute == 0);
+        Check(afterDiff.IsRestorable && afterDiff.Point.Base?.Kind == RestorePointKind.Differential && afterDiff.Point.LogCount == 2, "02:30 and 03:00 are applied to the differential of 02:00: " + afterDiff.Status);
+        Check(afterDiff.Point.Files.Count == 4 && afterDiff.Point.Files[0].EndsWith("FULL.bak") && afterDiff.Point.Files[3].EndsWith("0300.trn"), "full, differential, then the log backups in order: " + afterDiff.Files);
+        PointItem lost = day.First(p => p.Point.FinishDate.Hour == 17 && p.Point.FinishDate.Minute == 0);
+        PointItem afterLost = day.First(p => p.Point.FinishDate.Hour == 18 && p.Point.FinishDate.Minute == 0);
+        Check(!lost.IsRestorable && lost.Point.Reason == NotRestorableReason.FileMissing, "the lost log backup says its file is missing: " + lost.Status);
+        Check(!afterLost.IsRestorable && afterLost.Point.Reason == NotRestorableReason.LogBackupNotRestorable, "the log backups after it cannot be applied: " + afterLost.Status);
+
+        picker.SelectedPoint = afterLost;
+        Check(picker.SelectedPoint != afterLost, "a log backup that cannot be applied cannot be chosen");
+        picker.SelectedPoint = afterDiff;
+        Check(picker.SelectedPoint == afterDiff && model.NextCommand.CanExecute(null), "the end of a log backup is chosen");
+        await Snapshot(window, "logs-2-chosen");
+
+        // Its restore: the files by their full paths, restore_log=true.
+        var request = new FastRestore.Core.FastTransfer.FastTransferRequest
+        {
+            Point = afterDiff.Point, SourceSchema = "dbo", SourceTable = "Orders", TargetServer = "srv", TargetDatabase = "db", TargetSchema = "dbo", TargetTable = "Orders_r", LicensePath = @"C:\ft.lic",
+        };
+        string command = string.Join(" ", FastRestore.Core.FastTransfer.FastTransferCommand.Arguments(request));
+        Check(command.Contains("adbc.arpemsbackup.restore_log=true") && command.Contains(@"D:\Backups\LOG\SalesDb_LOG_") && !command.Contains("--sourceserver"), "FastTransfer is asked to apply the log backups: " + command);
+
+        // What the driver refuses as of the end of a log backup is said in FastRestore's terms too.
+        const string open = "[ArpeMSBackup] catalog of D:\\b\\full.bak;D:\\b\\l1.trn: page (1:20) holds rows changed by a transaction that is still open where the log read ends (transaction 0000:00000553)";
+        Check(LogSupport.Hint(open, afterDiff.Point).Contains("choose a later log backup"), "a transaction still open at the end of the log: what to do is said");
+        Check(LogSupport.Hint("file not found", afterDiff.Point).Length == 0 && LogSupport.Hint(open, day.First(p => p.Point.Kind != RestorePointKind.Log).Point).Length == 0, "no hint for another error, nor for a full or differential point");
+
+        picker.ApplyLogs = false;
+        await Until(() => !model.IsBusy && picker.Days.Count == 3, "without the option, the log backups are gone");
+        Check(picker.SelectedPoint is not null && picker.SelectedPoint.Point.Kind != RestorePointKind.Log, "a full or differential point is chosen again");
+        window.Close();
+
+        // A FastTransfer too old to know the option: the box cannot be ticked, and says why.
+        var old = new DatabaseRestoreViewModel(new FakeBackend(), node);
+        old.Picker.SetLogSupport(false, LogSupport.Note);
+        old.Picker.ApplyLogs = true;
+        Check(!old.Picker.ApplyLogs && old.Picker.ApplyLogsNote is not null, "an older FastTransfer: log backups cannot be applied");
     }
 
     private static async Task DatabaseScenario()
@@ -103,6 +172,27 @@ internal static partial class Program
         await Task.Delay(100);
         Check(model.ShowFiles, "☰ unfolds the files panel");
         await Snapshot(window, "db-2b-files");
+
+        // A backup striped over 16 files and a database of 20 files: the panel stops at 30 % of the step's height and
+        // scrolls, the tables keep their room.
+        var shownBackupFiles = model.BackupFiles.ToList();
+        var shownDatabaseFiles = model.DatabaseFiles.ToList();
+        model.BackupFiles.Clear();
+        for (int i = 1; i <= 16; i++) model.BackupFiles.Add(new BackupFileItem($@"\\backup01\sql\SalesDb\SalesDb_FULL_{i:00}_of_16.bak", "full", 3_450_000_000));
+        for (int i = 1; i <= 19; i++)
+            model.DatabaseFiles.Add(new DatabaseFileItem(new DatabaseFileRecord { LogicalName = $"SalesDb_Data{i:00}", PhysicalName = $@"F:\Data\SalesDb_Data{i:00}.ndf", FileType = 'D', FileGroup = "DATA", FileSize = 16L << 30, BackupSize = 9L << 30 }));
+        await Task.Delay(200);
+        FrameworkElement tablesStep = (FrameworkElement)window.FindName("TablesStep");
+        ScrollViewer filesScroll = (ScrollViewer)window.FindName("FilesScroll");
+        Check(filesScroll.ActualHeight <= tablesStep.ActualHeight * 0.3 + 1, $"the files panel stops at 30 % of the step ({filesScroll.ActualHeight:0} of {tablesStep.ActualHeight:0})");
+        Check(filesScroll.ExtentHeight > filesScroll.ViewportHeight && filesScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible, "the files panel scrolls when its files exceed it");
+        DataGrid tablesGrid = Find<DataGrid>(window, g => g.IsVisible && ReferenceEquals(g.ItemsSource, model.TablesView));
+        Check(tablesGrid.ActualHeight >= 120, $"the tables keep their room ({tablesGrid.ActualHeight:0})");
+        await Snapshot(window, "db-2c-many-files");
+        model.BackupFiles.Clear();
+        model.DatabaseFiles.Clear();
+        foreach (BackupFileItem file in shownBackupFiles) model.BackupFiles.Add(file);
+        foreach (DatabaseFileItem file in shownDatabaseFiles) model.DatabaseFiles.Add(file);
         filesToggle.IsChecked = false;
 
         // "Restore to Database..." is off and grey until a table is picked, then on and blue.
@@ -225,6 +315,23 @@ internal static partial class Program
         }
         Check(model.Runs.Single(r => r.Target.Name == "OrderLines").State == RunState.Failed, "OrderLines failed");
         Check(model.Runs.Single(r => r.Target.Name == "OrderLines").IsLogOpen, "the log of a failed table opens by itself");
+
+        // The summary: rows from FastTransfer's totals (else the statistics), time and throughputs per table, the totals,
+        // the markdown in Output and Copy summary.
+        RunItem customersRun = model.Runs.Single(r => r.Target.Name == "Customers");
+        RunItem ordersDone = model.Runs.Single(r => r.Target.Name == "Orders");
+        Check(customersRun.Result?.Rows == FakeBackend.CustomersRowsLoaded, "the rows of FastTransfer's 'Total rows' line");
+        Check(ordersDone.Result?.Rows == ordersDone.Target.Rows && ordersDone.Result.DataBytes == ordersDone.Target.Table.DataBytes, "without that line, the rows and size of the backup statistics");
+        Check(ordersDone.Result!.Elapsed > TimeSpan.FromMilliseconds(500) && ordersDone.Status.Contains(" rows/s · ≈ ") && ordersDone.Status.EndsWith("B/s"),
+            "a table restored shows its time and throughputs: " + ordersDone.Status);
+        Check(model.RunSummary.StartsWith("3 of 4 tables restored (1 failed) in ") && model.RunSummary.Contains("backup data ≈"), "the totals of the run: " + model.RunSummary);
+        lock (backend.Reports)
+        {
+            Check(backend.Reports.Count == 1 && backend.Reports[0].Contains("| Table") && backend.Reports[0].Contains("OrderLines: FastTransfer failed"), "the summary goes to Output › FastRestore");
+            if (backend.Reports.Count > 0) File.WriteAllText(Path.Combine(_output, $"db-summary-{_theme}.md"), backend.Reports[0]);
+        }
+
+        Check(model.CopySummaryCommand.CanExecute(null), "Copy summary at the end");
         // A long log opens on its tail; scrolled up by the user, it stays there as lines arrive; back at the bottom, it follows.
         RunItem ordersRun = model.Runs.First(r => r.Target.Name == "Orders");
         for (int i = 1; i <= 80; i++) ordersRun.Append($"INF line {i} of the FastTransfer log");
@@ -276,7 +383,92 @@ internal static partial class Program
         Check(Find<ListBox>(confirm, l => true).Items.Count == 3, "the tables are listed");
         await Snapshot(confirm, "db-6-confirm-overwrite");
         confirm.Close();
+
+        // About: the link under the logo asks the backend; the window lists the versions and FastTransfer, Copy
+        // diagnostics hides the user's folders and name.
+        Check(Find<TextBlock>(window, t => t.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any(h => h.Command == model.AboutCommand)) is not null, "an About link in the header");
+        FastRestore.Core.AboutInfo? asked = null;
+        model.ShowAbout = info => asked = info;
+        model.AboutCommand.Execute(null);
+        Check(asked?.ExtensionVersion == "0.2.0-smoke", "About asks the backend");
+        var about = new AboutWindow(asked!) { Owner = window };
+        about.Show();
+        await Task.Delay(200);
+        Check(Find<TextBox>(about, t => t.Text == "valid, signed by Architecture & Performance") is not null, "About shows the signature");
+        Check(Find<TextBlock>(about, t => t.Text.Contains("commercial components under a separate license")) is not null, "About states the commercial license of FastTransfer");
+        Check(Find<TextBlock>(about, t => t.Inlines.OfType<System.Windows.Documents.Hyperlink>().Any(h => (h.Tag as string) == "https://fasttransfer.arpe.io")) is not null,
+            "About links to the FastTransfer website");
+        Check(about.Diagnostics.Contains(@"%USERPROFILE%\Tools\FT\FastTransfer.exe") && about.Diagnostics.Contains(": arpemsbackup_adbc_driver.dll (SHA-256 1a2b3c4d5e6f)") &&
+              !about.Diagnostics.Contains("smoke\\") && !about.Diagnostics.Contains("SalesDb") && !about.Diagnostics.Contains("SS2025"),
+            "the diagnostics have no server, database, user folder nor name");
+        await Snapshot(about, "about");
+        about.Close();
         window.Close();
+    }
+
+    /// <summary>
+    /// The Databases folder: backup files picked (two databases in them, a text file), the database chosen, its restore
+    /// points; then the SQL Server browser.
+    /// </summary>
+    private static async Task FilesScenario()
+    {
+        var node = ObjectExplorerNode.FromNavigationContext(@"Server[@Name='localhost\SS2025']/DatabasesFolder");
+        var backend = new FakeBackend { Indexed = true };
+        var model = new DatabaseRestoreViewModel(backend, node);
+        var window = new DatabaseRestoreWindow(model);
+        string[] files = { @"D:\Backups\SalesDb_FULL_1.bak", @"D:\Backups\SalesDb_FULL_2.bak", @"D:\Backups\SalesDb_DIFF_1.bak", @"D:\Backups\HrDb.bak", @"D:\Backups\readme.txt" };
+        model.PickFiles = () => files;
+        Show(window);
+
+        await Until(() => model.Step == DatabaseStep.BackupFiles, "the backup files step opens");
+        Check(model.FromFiles && model.Title == "Restore tables from backup files", "files mode title: " + model.Title);
+        Check(!model.NextCommand.CanExecute(null), "Next waits for files");
+        await Snapshot(window, "files-0-empty");
+
+        model.AddFilesCommand.Execute(null);
+        model.AddFilesCommand.Execute(null);
+        Check(model.BackupFilePaths.Count == 5, "the files are added once each");
+        Check(model.NextText == "Read the files >" && model.NextCommand.CanExecute(null), "Next reads the files");
+        model.NextCommand.Execute(null);
+        await Until(() => !model.IsBusy && model.BackupDatabases.Count > 0, "the files are read");
+        Check(model.Step == DatabaseStep.BackupFiles && model.ShowBackupDatabases, "two databases: the user chooses");
+        Check(model.FilesProblems?.Contains("readme.txt") == true, "the text file is reported: " + model.FilesProblems);
+        Check(!model.NextCommand.CanExecute(null), "Next waits for the database");
+        model.SelectedBackupDatabase = "SalesDb";
+        await Snapshot(window, "files-1-read");
+
+        model.NextCommand.Execute(null);
+        await Until(() => model.Step == DatabaseStep.RestorePoint && model.Picker.SelectedPoint is not null, "the restore points of SalesDb");
+        Check(model.Title == "Restore tables of SalesDb from backup files" && backend.Source.Database == "SalesDb", "the chosen database is the source");
+        RestorePoint point = model.Picker.SelectedPoint!.Point;
+        Check(point.IsRestorable && point.Files.Count == 3, $"the latest point reads the two stripes and the diff ({point.Files.Count} files)");
+        await Snapshot(window, "files-2-point");
+
+        model.NextCommand.Execute(null);
+        await Until(() => !model.IsBusy && model.Tables.Count > 0, "the tables of the files are listed", 20);
+        model.BackCommand.Execute(null);
+        model.BackCommand.Execute(null);
+        Check(model.Step == DatabaseStep.BackupFiles, "Back returns to the files");
+
+        // Removing a file: read again.
+        model.SelectedBackupFile = model.BackupFilePaths.Last();
+        model.RemoveFileCommand.Execute(null);
+        Check(model.BackupFilePaths.Count == 4 && model.NextText == "Read the files >" && model.FilesProblems is null, "another set of files is read again");
+        window.Close();
+
+        // The SQL Server browser: drives, a folder, backup files only unless All files.
+        var browser = new ServerFileBrowserViewModel(backend, default);
+        var browserWindow = new ServerFileBrowserWindow(browser);
+        Show(browserWindow);
+        await Until(() => !browser.IsLoading && browser.Items.Count == 2, "the drives of the server");
+        await browser.OpenAsync(@"D:\Backups");
+        Check(browser.Path == @"D:\Backups\" && browser.Items.Count == 4, $"a folder and three backup files ({browser.Items.Count})");
+        browser.AllFiles = true;
+        Check(browser.Items.Count == 5, "All files shows the text file");
+        await Snapshot(browserWindow, "files-3-server-browser");
+        browser.UpCommand.Execute(null);
+        await Until(() => !browser.IsLoading && browser.Path == @"D:\", "Up opens the parent folder");
+        browserWindow.Close();
     }
 
     /// <summary>A driver without catalog: a copyable error with Options...; then a catalog without statistics: a warning.</summary>
@@ -355,6 +547,9 @@ internal static partial class Program
         model.NextCommand.Execute(null);
         await Until(() => model.Finished, "the overwrite restore ends", 30);
         Check(confirmations == 1, "the overwrite was confirmed");
+        Check((model.RunStatus ?? string.Empty).StartsWith("✔ [Sales].[Orders_restore_") && System.Text.RegularExpressions.Regex.IsMatch(model.RunStatus!, @" · [\d.,]+ m?s\.$"), "the run status gives the time: " + model.RunStatus);
+        lock (backend.Reports) Check(backend.Reports.Count(r => r.Contains("Sales.Orders")) >= 1, "the table wizard writes its summary to Output");
+        Check(model.CopySummaryCommand.CanExecute(null), "Copy summary at the end of the table wizard");
         lock (backend.Sql)
         {
             Check(backend.Sql.Any(s => s.Contains("DROP TABLE [Sales].[Orders_restore_")), "the restored table was dropped first");

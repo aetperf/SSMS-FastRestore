@@ -20,7 +20,7 @@ using FastRestore.Vsix;
 namespace FastRestore.UI.Smoke;
 
 /// <summary>
-/// <c>FastRestore.UI.Live.exe --demo &lt;output&gt; &lt;server&gt; &lt;FastTransfer.exe&gt; &lt;licence&gt;</c>: the two
+/// <c>FastRestore.UI.Live.exe --demo &lt;output&gt; &lt;server&gt; &lt;FastTransfer.exe&gt; &lt;license&gt;</c>: the two
 /// videos of the README (database-restore.gif, table-restore.gif) and its screenshots, on tpch_100. The windows are
 /// driven as a user would, with a very large pointer moving to each control before it acts, and pauses to follow.
 /// </summary>
@@ -50,14 +50,22 @@ internal static partial class Program
             Failures.Add("Unhandled on the UI thread: " + e.Exception);
             e.Handled = true;
         };
+
+        // another thread (the recorder): the process ends, the exception is kept
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            File.WriteAllText(Path.Combine(_output, "result-demo.txt"), "Unhandled on another thread: " + e.ExceptionObject);
         app.Startup += async (_, _) =>
         {
             try
             {
-                // 5th argument: "database" or "table" for one video only.
+                // 5th argument: "database", "table" or "files" for one video only; "logs" for the video of "Apply log
+                // backups", which is on another database (DemoLogs.cs) and is recorded only when asked for.
                 string only = args.Length > 4 ? args[4] : string.Empty;
-                if (only != "table") await DatabaseDemo();
-                if (only != "database") await TableDemo();
+                if (only == "logs") await LogsDemo();
+                if (only == "menus") await MenusDemo();
+                if (only is "" or "database") await DatabaseDemo();
+                if (only is "" or "table") await TableDemo();
+                if (only is "" or "files") await BackupFilesDemo();
             }
             catch (Exception ex)
             {
@@ -74,7 +82,9 @@ internal static partial class Program
 
     /// <summary>
     /// nation, region and part of tpch_100, from the last differential, into the schema restore, part as a clustered
-    /// columnstore; the backup and database files unfolded with ☰, then folded.
+    /// columnstore; the backup and database files unfolded with ☰, then folded. With SSMS 22 running, it starts in its
+    /// Object Explorer: a right-click on tpch_100, the camera zooms on the context menu, the FastRestore entry; then the
+    /// camera follows the window, which opens where SSMS opens it.
     /// </summary>
     private static async Task DatabaseDemo()
     {
@@ -82,13 +92,46 @@ internal static partial class Program
         var backend = new DemoBackend(Backend(node));
         await DropEarlierDemoTables(backend, DemoTables);
         var model = new DatabaseRestoreViewModel(backend, node);
-        var window = new DatabaseRestoreWindow(model) { Width = 1300, Height = 800 };
+        var window = new DatabaseRestoreWindow(model);
         model.ConfirmOverwrite = tables => throw new InvalidOperationException("No table should be overwritten: " + string.Join(", ", tables));
 
-        ShowForRecording(window);
-        await Until(() => !model.IsBusy && model.Picker.SelectedPoint is not null, "a restore point is selected", 60);
+        SsmsScene? scene = FindSsms();
+        System.Drawing.Rectangle region = default;
+        if (scene is null)
+        {
+            window.Width = 1300;
+            window.Height = 800;
+            ShowForRecording(window);
+            await Until(() => !model.IsBusy && model.Picker.SelectedPoint is not null, "a restore point is selected", 60);
+            StartRecording(window, "database-restore.gif");
+        }
+        else
+        {
+            // Where SSMS opens the window: its default size, centered on the SSMS window.
+            double scale = GetDpiForSystem() / 96.0;
+            double width = window.Width * scale, height = window.Height * scale;
+            double left = scene.MainWindow.Left + (scene.MainWindow.Width - width) / 2, top = scene.MainWindow.Top + (scene.MainWindow.Height - height) / 2;
+            region = System.Drawing.Rectangle.FromLTRB(
+                (int)scene.ExplorerPane.Left - 4, (int)Math.Min(scene.ExplorerPane.Top, top) - 4,
+                (int)Math.Max(left + width, scene.ExplorerPane.Right) + 4, (int)Math.Max(scene.ExplorerPane.Bottom, top + height) + 2);
+            await ObjectExplorerIntroAsync(scene, region, "database-restore.gif", onDatabase: true);
+            ClickMenuEntryShown();
+            await Task.Delay(700);
+            _recorder.ZoomOut(800);
+            await Task.Delay(900);
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = left / scale;
+            window.Top = top / scale;
+            window.Topmost = true;
+            window.Show();
+            window.Activate();
+            await Task.Delay(500);
+            // The camera on the window: legible at the width of the GIF.
+            _recorder.ZoomTo(new System.Drawing.RectangleF((float)left, (float)top, (float)width, (float)height), maxZoom: 3, milliseconds: 1000);
+            await Until(() => !model.IsBusy && model.Picker.SelectedPoint is not null, "a restore point is selected", 60);
+        }
+
         Check(model.Picker.SelectedPoint!.Point.Kind == RestorePointKind.Differential, "the last restore point is a differential");
-        StartRecording(window, "database-restore.gif");
         await Task.Delay(1500);
 
         // The last differential, then Next.
@@ -142,8 +185,29 @@ internal static partial class Program
         await Task.Delay(1000);
         await Snapshot(window, "database-3-done");
         await Task.Delay(3500);
-        StopRecording();
-        window.Close();
+        if (scene is null)
+        {
+            StopRecording();
+            window.Close();
+            return;
+        }
+
+        // Back in SSMS: Close, then the restored tables in Object Explorer, Select Top 1000 Rows of part and the
+        // Disk Usage by Top Tables report.
+        await ClickButtonAsync(NextButton(window));
+        if (window.IsVisible) window.Close();
+        var restored = model.Targets.Select(t => t.TargetName).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        try
+        {
+            await DatabaseOutroAsync(scene, region, restored, model.Targets.Single(t => t.Name == "part").TargetName, model.Tables.Single(t => t.Schema == "dbo" && t.Name == "part").Table.Columns.Length);
+        }
+        finally
+        {
+            StopRecording();
+        }
+
+        // The user name was filmed: no GIF.
+        if (_privacyFailed) File.Delete(Path.Combine(_output, "database-restore.gif"));
     }
 
     /// <summary>
@@ -222,7 +286,7 @@ internal static partial class Program
     /// <summary>A restore of an earlier take: dropped only if FastRestore created it (TableDdl.DropCreated).</summary>
     private static async Task DropEarlierDemoTables(IRestoreBackend backend, IEnumerable<string> tables)
     {
-        IReadOnlyList<RestorePoint> points = await backend.LoadRestorePointsAsync(default);
+        IReadOnlyList<RestorePoint> points = await backend.LoadRestorePointsAsync(false, default);
         RestorePoint last = points.Where(p => p.IsRestorable).OrderByDescending(p => p.FinishDate).First();
         foreach (string table in tables)
         {
@@ -276,6 +340,7 @@ internal static partial class Program
     {
         _recorder.Stop();
         _recorder.Dispose();
+        if (_recorder.Frames < 10) Failures.Add($"The video has {_recorder.Frames} frame(s): {_recorder.Errors} capture error(s) (the first one is on stderr).");
     }
 
     // ---- The pointer ----

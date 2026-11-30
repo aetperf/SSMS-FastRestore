@@ -22,6 +22,9 @@ namespace FastRestore.UI;
 public enum DatabaseStep
 {
     Setup,
+
+    /// <summary>The Databases folder: the backup files the user picks (FastRestore Tables from BackupSet...).</summary>
+    BackupFiles,
     RestorePoint,
     Tables,
     Targets,
@@ -54,7 +57,7 @@ public sealed class BackupFileItem
     /// <summary>The files of a point, full first, then those of the differential not already listed.</summary>
     public static IEnumerable<BackupFileItem> Of(RestorePoint point)
     {
-        bool differential = point.Kind == RestorePointKind.Differential;
+        bool differential = point.DifferentialFiles.Count > 0;
         IReadOnlyList<string> full = point.FullFiles;
         for (int i = 0; i < full.Count; i++)
         {
@@ -63,10 +66,16 @@ public sealed class BackupFileItem
             yield return new BackupFileItem(full[i], kind, SizeOf(point, full[i]));
         }
 
-        if (!differential) yield break;
         List<string> own = point.DifferentialFiles.Where(f => !full.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
-        for (int i = 0; i < own.Count; i++)
-            yield return new BackupFileItem(own[i], own.Count > 1 ? $"differential · part {i + 1} of {own.Count}" : "differential", SizeOf(point, own[i]));
+        if (differential)
+        {
+            for (int i = 0; i < own.Count; i++)
+                yield return new BackupFileItem(own[i], own.Count > 1 ? $"differential · part {i + 1} of {own.Count}" : "differential", SizeOf(point, own[i]));
+        }
+
+        // Log backups applied: their files, in the order they are applied (those not listed above).
+        foreach (string file in point.LogFiles.Where(f => !full.Contains(f, StringComparer.OrdinalIgnoreCase) && !own.Contains(f, StringComparer.OrdinalIgnoreCase)))
+            yield return new BackupFileItem(file, "log", SizeOf(point, file));
     }
 
     private static long? SizeOf(RestorePoint point, string file) => point.FileSizes.TryGetValue(file, out long size) ? size : null;
@@ -108,7 +117,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     public const int DefaultParallelTables = 4;
 
     private readonly IRestoreBackend _backend;
-    private readonly ObjectExplorerNode _node;
+
+    /// <summary>The database node; for backup files picked (the Databases folder), its database once chosen.</summary>
+    private ObjectExplorerNode _node;
+    private BackupFileSets? _fileSets; /* the sets of the files picked, read */
+    private string? _selectedBackupDatabase;
+    private string? _filesProblems;
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _run;
@@ -136,11 +150,16 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     private bool _finished;
     private string? _runSummary;
     private bool _showFiles;
+    private readonly Stopwatch _runClock = new();
+    private DispatcherTimer? _runTimer;
+    private string? _summaryText;
 
     public DatabaseRestoreViewModel(IRestoreBackend backend, ObjectExplorerNode node)
     {
         _backend = backend;
         _node = node;
+        Picker.Reload = ReloadPointsAsync;
+        Picker.SetLogSupport(backend.FastTransfer?.AppliesLog != false, LogSupport.Note);
         TablesView = CollectionViewSource.GetDefaultView(Tables);
         TablesView.Filter = o => o is TableItem t && Matches(t);
 
@@ -152,10 +171,15 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         ToggleOverwriteAllCommand = new RelayCommand(ToggleOverwriteAll);
         RestoreCommand = new RelayCommand(() => _ = GoToTargetsAsync(), () => PickedCount > 0 && !IsBusy && VersionProblem is null);
         CancelRunCommand = new RelayCommand(() => _run?.Cancel(), () => IsRunning);
+        CopySummaryCommand = new RelayCommand(() => Copy(_summaryText), () => Finished && _summaryText is not null);
+        AboutCommand = new RelayCommand(() => ShowAbout?.Invoke(_backend.About()));
         OpenTrialCommand = new RelayCommand(() => Open(FastTransferInstallation.TrialUrl));
         OpenOptionsCommand = new RelayCommand(() => _backend.OpenOptions());
         CopyErrorCommand = new RelayCommand(() => Copy(Error), () => !string.IsNullOrEmpty(Error));
         CopyWarningCommand = new RelayCommand(() => Copy(TablesWarning), () => !string.IsNullOrEmpty(TablesWarning));
+        AddFilesCommand = new RelayCommand(AddFiles, () => !IsBusy);
+        RemoveFileCommand = new RelayCommand(RemoveFile, () => !IsBusy && SelectedBackupFile is not null);
+        ClearFilesCommand = new RelayCommand(ClearFiles, () => !IsBusy && BackupFilePaths.Count > 0);
         Picker.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(RestorePointPickerViewModel.SelectedPoint)) RaiseNavigation();
@@ -192,12 +216,157 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     public RelayCommand ToggleOverwriteAllCommand { get; }
     public RelayCommand RestoreCommand { get; }
     public RelayCommand CancelRunCommand { get; }
+
+    /// <summary>Copies the summary of the run (markdown, for a ticket or a mail); the same text is in Output › FastRestore.</summary>
+    public RelayCommand CopySummaryCommand { get; }
+
+    /// <summary>Opens About SSMS FastRestore (set by the window: <see cref="ShowAbout"/>).</summary>
+    public RelayCommand AboutCommand { get; }
+
+    public Action<FastRestore.Core.AboutInfo>? ShowAbout { get; set; }
     public RelayCommand OpenTrialCommand { get; }
     public RelayCommand OpenOptionsCommand { get; }
 
-    public string Title => $"Restore tables of {_node.Database} from backup";
+    public string Title => !FromFiles ? $"Restore tables of {_node.Database} from backup"
+        : _node.Database is null ? "Restore tables from backup files"
+        : $"Restore tables of {_node.Database} from backup files";
 
     public string Source => _node.ToString();
+
+    // ---- Backup files the user picks (the Databases folder) ----
+
+    /// <summary>Opened on the Databases folder: the backups are files the user picks, not the history of msdb.</summary>
+    public bool FromFiles => _node.Kind == NodeKind.Databases;
+
+    public RelayCommand AddFilesCommand { get; }
+    public RelayCommand RemoveFileCommand { get; }
+    public RelayCommand ClearFilesCommand { get; }
+
+    /// <summary>Asks the user for backup files (the window: the Windows dialog or the SQL Server browser); null when cancelled.</summary>
+    public Func<IReadOnlyList<string>?>? PickFiles { get; set; }
+
+    /// <summary>The option: where the files are picked.</summary>
+    public BackupFileBrowser FileBrowser => _backend.FileBrowser;
+
+    /// <summary>A browser of the SQL Server's disks, for <see cref="PickFiles"/>.</summary>
+    public ServerFileBrowserViewModel NewServerBrowser() => new(_backend, _lifetime.Token);
+
+    public ObservableCollection<string> BackupFilePaths { get; } = new();
+
+    private string? _selectedBackupFile;
+
+    public string? SelectedBackupFile
+    {
+        get => _selectedBackupFile;
+        set
+        {
+            if (Set(ref _selectedBackupFile, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>The databases with a full or a differential backup in the files read: one to choose when there are several.</summary>
+    public ObservableCollection<string> BackupDatabases { get; } = new();
+
+    public bool ShowBackupDatabases => BackupDatabases.Count > 1;
+
+    public string? SelectedBackupDatabase
+    {
+        get => _selectedBackupDatabase;
+        set
+        {
+            if (Set(ref _selectedBackupDatabase, value)) RaiseNavigation();
+        }
+    }
+
+    /// <summary>Files that cannot be read (no backup, a backup striped over files not all given), one per line.</summary>
+    public string? FilesProblems { get => _filesProblems; private set => Set(ref _filesProblems, value); }
+
+    private void AddFiles()
+    {
+        IReadOnlyList<string>? picked = PickFiles?.Invoke();
+        if (picked is null) return;
+        foreach (string path in picked)
+            if (!BackupFilePaths.Contains(path, StringComparer.OrdinalIgnoreCase)) BackupFilePaths.Add(path);
+        FilesChanged();
+    }
+
+    private void RemoveFile()
+    {
+        if (SelectedBackupFile is string path) BackupFilePaths.Remove(path);
+        FilesChanged();
+    }
+
+    private void ClearFiles()
+    {
+        BackupFilePaths.Clear();
+        FilesChanged();
+    }
+
+    /// <summary>Other files: read them again on Next.</summary>
+    private void FilesChanged()
+    {
+        _fileSets = null;
+        BackupDatabases.Clear();
+        SelectedBackupDatabase = null;
+        FilesProblems = null;
+        Error = null;
+        Raise(nameof(ShowBackupDatabases));
+        RaiseNavigation();
+    }
+
+    /// <summary>
+    /// Next on the files: their backup sets read by the driver (a first read indexes them), the database chosen (asked when
+    /// there are several), its restore points planned as from msdb's history.
+    /// </summary>
+    private async Task ReadBackupFilesAsync()
+    {
+        if (_fileSets is null)
+        {
+            BackupFileSets? read = null;
+            List<string> files = BackupFilePaths.ToList();
+            bool completed = await RunBusyAsync("Reading the backup files (a first read indexes them: up to minutes for a large compressed backup)...", async (ct, progress) =>
+            {
+                SetsResult result = await _backend.ListBackupSetsAsync(files, progress, ct);
+                if (!result.Ok)
+                {
+                    NeedsOptions = result.NeedsNewerDriver;
+                    Error = result.Error;
+                    return;
+                }
+
+                // the sizes and the compression of the backups, from their files (the driver does not tell them)
+                IReadOnlyList<BackupSetRow> rows = result.Sets ?? (IReadOnlyList<BackupSetRow>)Array.Empty<BackupSetRow>();
+                read = await Task.Run(() => BackupFileSets.From(rows, _backend.FileState, BackupFileSets.IsCompressedFile), ct);
+            });
+            if (!completed || read is null) return;
+            _fileSets = read;
+            RaiseNavigation();
+            List<string> notes = read.Problems.ToList();
+            if (read.LogBackupsNote is string logs && !Picker.ApplyLogs) notes.Add(logs);
+            FilesProblems = notes.Count > 0 ? string.Join(Environment.NewLine, notes) : null;
+            BackupDatabases.Clear();
+            foreach (string database in read.Databases) BackupDatabases.Add(database);
+            Raise(nameof(ShowBackupDatabases));
+            if (BackupDatabases.Count == 0)
+            {
+                Error = "No full or differential database backup in these files.";
+                return;
+            }
+
+            // several databases: the user chooses, then Next again
+            SelectedBackupDatabase = BackupDatabases.Count == 1 ? BackupDatabases[0] : null;
+            if (SelectedBackupDatabase is null) return;
+        }
+
+        if (SelectedBackupDatabase is not string chosen) return;
+        _node = _node.WithDatabase(chosen);
+        _backend.UseSourceDatabase(chosen);
+        Raise(nameof(Title));
+        Raise(nameof(Source));
+        Raise(nameof(DatabaseName));
+        Picker.Load(RestorePointPlanner.Plan(_fileSets.Sets, _fileSets.Families, _backend.FileState, chosen, null, withLogs: Picker.ApplyLogs), "the files");
+        Step = DatabaseStep.RestorePoint;
+    }
 
     public string DatabaseName => _node.Database ?? string.Empty;
 
@@ -230,7 +399,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     // ---- Header card ----
 
-    public string BackupBadge => Point is null ? string.Empty : Point.Kind == RestorePointKind.Differential ? "Differential backup (with its full)" : Point.Set.IsCopyOnly ? "Full backup · copy-only" : "Full backup";
+    public string BackupBadge => Point is null ? string.Empty : Point.Kind switch
+    {
+        RestorePointKind.Log => $"Log backup ({Point.LogCount} applied to the {(Point.Base?.Kind == RestorePointKind.Differential ? "differential" : "full")} of {Point.Base?.FinishDate.ToString("g", CultureInfo.CurrentCulture)})",
+        RestorePointKind.Differential => "Differential backup (with its full)",
+        _ => Point.Set.IsCopyOnly ? "Full backup · copy-only" : "Full backup",
+    };
 
     /// <summary>The backup files read (full, then differential), in the panel of the header card.</summary>
     public ObservableCollection<BackupFileItem> BackupFiles { get; } = new();
@@ -243,7 +417,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     public string BackupVersion => Point?.Set.SoftwareVersion is string v ? SqlServerVersions.Describe(v) : string.Empty;
 
-    public string BackupType => Point is null ? string.Empty : Point.Kind == RestorePointKind.Differential ? "Differential" : "Full";
+    public string BackupType => Point is null ? string.Empty : Point.Kind == RestorePointKind.Log ? "Log" : Point.Kind == RestorePointKind.Differential ? "Differential" : "Full";
 
     /// <summary>The size of the full, plus the size of the differential for a differential point.</summary>
     public string BackupSize
@@ -252,9 +426,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         {
             if (Point is null) return string.Empty;
             string Size(BackupSetRecord? set) => set?.CompressedSize is long size ? Sizes.Bytes(size) : "?";
-            return Point.Kind == RestorePointKind.Differential
-                ? $"{Size(Point.BaseFull)} (full) + {Size(Point.Set)} (diff)"
-                : Size(Point.Set);
+            string Of(RestorePoint point) => point.Kind == RestorePointKind.Differential
+                ? $"{Size(point.BaseFull)} (full) + {Size(point.Set)} (diff)"
+                : Size(point.Set);
+            if (Point.Kind != RestorePointKind.Log) return Of(Point);
+            long logs = Point.LogSets.Sum(l => l.CompressedSize ?? 0);
+            return (Point.Base is null ? "?" : Of(Point.Base)) + $" + {Sizes.Bytes(logs)} ({Point.LogCount} log)";
         }
     }
 
@@ -431,10 +608,11 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     // ---- Navigation ----
 
     /// <summary>Back works at the end too: from the results to the names, checked again.</summary>
-    public bool CanGoBack => !IsBusy && !IsRunning && (Step is DatabaseStep.Tables or DatabaseStep.Targets || (Step == DatabaseStep.Run && Finished));
+    public bool CanGoBack => !IsBusy && !IsRunning && (Step is DatabaseStep.Tables or DatabaseStep.Targets || (Step == DatabaseStep.RestorePoint && FromFiles) || (Step == DatabaseStep.Run && Finished));
 
     public bool CanGoNext => !IsBusy && !IsRunning && Step switch
     {
+        DatabaseStep.BackupFiles => BackupFilePaths.Count > 0 && (_fileSets is null || SelectedBackupDatabase is not null),
         DatabaseStep.RestorePoint => Picker.SelectedPoint?.IsRestorable == true,
         DatabaseStep.Targets => Targets.Count > 0 && Targets.All(t => t.IsReady) && SuffixProblem is null && ParallelTables is not null && Target.Target is not null && !Target.IsLoading,
         DatabaseStep.Run => Finished,
@@ -448,6 +626,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     {
         DatabaseStep.Targets => $"Restore {Targets.Count} table(s)",
         DatabaseStep.Run => "Close",
+        DatabaseStep.BackupFiles when _fileSets is null => "Read the files >",
         _ => "Next >",
     };
 
@@ -460,8 +639,32 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
             return;
         }
 
+        if (FromFiles)
+        {
+            Step = DatabaseStep.BackupFiles;
+            return;
+        }
+
         Step = DatabaseStep.RestorePoint;
-        await RunBusyAsync("Reading the backup history and checking the files...", async (ct, _) => Picker.Load(await _backend.LoadRestorePointsAsync(ct)));
+        await RunBusyAsync("Reading the backup history and checking the files...", async (ct, _) => Picker.Load(await _backend.LoadRestorePointsAsync(Picker.ApplyLogs, ct)));
+    }
+
+    /// <summary>"Apply log backups" ticked or not: the points are read again, with or without the log backups.</summary>
+    private async Task ReloadPointsAsync(bool withLogs)
+    {
+        Error = null;
+        if (FromFiles)
+        {
+            if (_fileSets is not null && SelectedBackupDatabase is string chosen)
+                Picker.Load(RestorePointPlanner.Plan(_fileSets.Sets, _fileSets.Families, _backend.FileState, chosen, null, withLogs: withLogs), "the files");
+        }
+        else
+        {
+            await RunBusyAsync(withLogs ? "Reading the log backups and checking their files..." : "Reading the backup history and checking the files...",
+                async (ct, _) => Picker.Load(await _backend.LoadRestorePointsAsync(withLogs, ct)));
+        }
+
+        RaiseNavigation();
     }
 
     public void Shutdown()
@@ -487,6 +690,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         Error = null;
         Step = Step switch
         {
+            DatabaseStep.RestorePoint when FromFiles => DatabaseStep.BackupFiles,
             DatabaseStep.Tables => DatabaseStep.RestorePoint,
             DatabaseStep.Targets => DatabaseStep.Tables,
             DatabaseStep.Run => DatabaseStep.Targets,
@@ -506,6 +710,9 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         Error = null;
         switch (Step)
         {
+            case DatabaseStep.BackupFiles:
+                await ReadBackupFilesAsync();
+                break;
             case DatabaseStep.RestorePoint:
                 Step = DatabaseStep.Tables;
                 await LoadTablesAsync();
@@ -538,21 +745,21 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         RaisePicked();
         bool completed = await RunBusyAsync("Reading the tables of the backup (its first read indexes it: up to minutes for a large compressed one)...", async (ct, progress) =>
         {
-            foreach (DatabaseFileRecord file in await _backend.BackupFilesAsync(point.Set, ct)) DatabaseFiles.Add(new DatabaseFileItem(file));
+            foreach (DatabaseFileRecord file in await _backend.BackupFilesAsync(point.Base?.Set ?? point.Set, ct)) DatabaseFiles.Add(new DatabaseFileItem(file));
 
             TablesResult result = await _backend.ListBackupTablesAsync(point, progress, ct);
             _tables = result;
             _loadedPoint = point;
             if (!result.Ok)
             {
-                Error = "The tables of the backup could not be read: " + result.Error;
+                Error = result.LogNotApplied ? result.Error : "The tables of the backup could not be read: " + result.Error + LogSupport.Hint(result.Error, point);
                 NeedsOptions = result.NeedsNewerDriver;
                 return;
             }
 
             TablesWarning = result.Warning;
 
-            VersionProblem = VersionCheck.Problem(result.BackupFinishDate, point);
+            VersionProblem = VersionCheck.Problem(result.BackupFinishDate, point, result.LogAppliedLsn);
             Raise(nameof(VersionProblem));
             if (VersionProblem is not null) Error = VersionProblem;
 
@@ -686,8 +893,15 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
         _run = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken ct = _run.Token;
+        _summaryText = null;
+        DateTime started = DateTime.Now;
+        _runClock.Restart();
         IsRunning = true;
         UpdateRunSummary();
+
+        // The time of the run in the header, every second.
+        _runTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => UpdateRunSummary(), _dispatcher);
+        _runTimer.Start();
         using var gate = new SemaphoreSlim(parallel);
         try
         {
@@ -699,7 +913,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
                 }
                 catch (OperationCanceledException)
                 {
-                    Finish(run, RunState.Cancelled, "Cancelled");
+                    Finish(run, RunState.Cancelled);
                     return;
                 }
 
@@ -715,17 +929,37 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }
         finally
         {
+            _runClock.Stop();
+            _runTimer.Stop();
+            _runTimer = null;
+            List<TableRestoreResult> results = Results();
+            _summaryText = RestoreSummary.Markdown(
+                $"FastRestore: {results.Count} table(s) of {_node.Database}, {point.Kind.ToString().ToLowerInvariant()} backup of {point.FinishDate:yyyy-MM-dd HH:mm:ss}",
+                new[]
+                {
+                    $"Source: {_backend.Source.Server} / {_node.Database}; backup files: {string.Join(", ", point.Files)}",
+                    $"Into: {destination}, {parallel} table(s) at a time",
+                    $"Run: {started:yyyy-MM-dd HH:mm:ss} to {DateTime.Now:HH:mm:ss}; FastTransfer logs: {_backend.LogDirectory}",
+                },
+                results,
+                _runClock.Elapsed);
+            _backend.Report(_summaryText);
             IsRunning = false;
             Finished = true;
             UpdateRunSummary();
         }
     }
 
+    /// <summary>The result of each table, in the order of the list; a table without one (cannot happen) counts as cancelled.</summary>
+    private List<TableRestoreResult> Results() =>
+        Runs.Select(r => r.Result ?? new TableRestoreResult { Source = $"{r.Target.Schema}.{r.Target.Name}", State = TableRestoreState.Cancelled }).ToList();
+
     private async Task RestoreOneAsync(RunItem run, RestorePoint point, RestoreTarget destination, int parallel, CancellationToken ct)
     {
         TargetItem target = run.Target;
         BackupTable table = target.Table.Table;
         bool created = false;
+        run.Start();
         run.State = RunState.Running;
         run.Status = "Creating the table";
         string runId = FastTransferCommand.NewRunId();
@@ -795,21 +1029,22 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
                 // The degree of the row: 1 (method None) below 500 MB of data by default, -4 up to 10 GB, -3 above.
                 Degree = target.Degree,
                 BulkBatchSize = target.BatchSize,
+                KeepLogOut = _tables?.LogKeptOut == true,
             };
             int exitCode = await _backend.RunFastTransferAsync(FastTransferCommand.Arguments(request), run.LogFile, run.Append, ct);
             if (exitCode != 0) throw new InvalidOperationException($"FastTransfer failed (exit code {exitCode}).");
 
             created = false;
-            Finish(run, RunState.Done, $"✔ {table.Rows:N0} rows restored{storage}");
+            Finish(run, RunState.Done, note: storage);
         }
         catch (OperationCanceledException)
         {
-            Finish(run, RunState.Cancelled, "Cancelled");
+            Finish(run, RunState.Cancelled);
         }
         catch (Exception ex)
         {
             run.Append(ex.Message);
-            Finish(run, RunState.Failed, "✖ " + ex.Message);
+            Finish(run, RunState.Failed, ex.Message);
         }
         finally
         {
@@ -828,8 +1063,16 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }
     }
 
-    private void Finish(RunItem run, RunState state, string status)
+    /// <summary>Ends a table: its result at once (the clock stopped), its state and status on the UI thread.</summary>
+    private void Finish(RunItem run, RunState state, string? error = null, string? note = null)
     {
+        TableRestoreResult result = run.End(state, error);
+        string status = state switch
+        {
+            RunState.Done => RestoreSummary.Restored(result, note),
+            RunState.Failed => "✖ " + error,
+            _ => "Cancelled",
+        };
         _dispatcher.BeginInvoke((Action)(() =>
         {
             run.State = state;
@@ -840,12 +1083,22 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }));
     }
 
+    /// <summary>While it runs: how many tables are done and the time; at the end: the totals and the throughputs.</summary>
     private void UpdateRunSummary()
     {
-        int done = Runs.Count(r => r.State == RunState.Done);
-        int failed = Runs.Count(r => r.IsFailed);
-        int running = Runs.Count(r => r.IsRunning);
-        RunSummary = $"{done} of {Runs.Count} restored" + (failed > 0 ? $", {failed} failed or cancelled" : string.Empty) + (running > 0 ? $", {running} running" : string.Empty);
+        if (!IsRunning && _summaryText is not null)
+        {
+            RunSummary = RestoreSummary.Totals(Results(), _runClock.Elapsed);
+        }
+        else
+        {
+            int done = Runs.Count(r => r.State == RunState.Done);
+            int failed = Runs.Count(r => r.IsFailed);
+            int running = Runs.Count(r => r.IsRunning);
+            RunSummary = $"{done} of {Runs.Count} restored" + (failed > 0 ? $", {failed} failed or cancelled" : string.Empty) + (running > 0 ? $", {running} running" : string.Empty) +
+                         " · " + RestoreSummary.Duration(_runClock.Elapsed);
+        }
+
         Raise(nameof(RunsDone));
     }
 

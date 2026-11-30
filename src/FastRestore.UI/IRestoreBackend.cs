@@ -25,7 +25,29 @@ public interface IRestoreBackend
     /// <summary>A warning when SSMS does not run on the SQL Server machine; null otherwise.</summary>
     Task<string?> GetRemoteWarningAsync(CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken);
+    /// <param name="withLogs">Also the log backups of the database: one point at the end of each, the log backups that
+    /// follow a full or differential backup being applied to it ("Apply log backups").</param>
+    Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(bool withLogs, CancellationToken cancellationToken);
+
+    // ---- Backup files the user picks (the Databases folder: FastRestore Tables from BackupSet...) ----
+
+    /// <summary>Where the user picks them (Tools › Options).</summary>
+    BackupFileBrowser FileBrowser { get; }
+
+    /// <summary>The backup sets of the files, read by the backup driver (0.7.0+): the first read of files with no index indexes them.</summary>
+    Task<SetsResult> ListBackupSetsAsync(IReadOnlyList<string> files, IProgress<IndexProgress>? progress, CancellationToken cancellationToken);
+
+    /// <summary>What this machine sees of a backup file, for the restore points of the files picked.</summary>
+    BackupFileState FileState(string path);
+
+    /// <summary>The database of the backups picked becomes the source: the default target, the guard against the source table.</summary>
+    void UseSourceDatabase(string database);
+
+    /// <summary>The drives of the SQL Server (SqlServer browser).</summary>
+    Task<IReadOnlyList<string>> ServerDrivesAsync(CancellationToken cancellationToken);
+
+    /// <summary>The folders and files of a directory of the SQL Server.</summary>
+    Task<IReadOnlyList<ServerFileEntry>> ServerDirectoryAsync(string path, CancellationToken cancellationToken);
 
     // ---- The source's live table ----
 
@@ -72,4 +94,10 @@ public interface IRestoreBackend
     string LogDirectory { get; }
 
     void OpenOptions();
+
+    /// <summary>Writes the summary of a restore to Output › FastRestore.</summary>
+    void Report(string summary);
+
+    /// <summary>The versions and the FastTransfer found, for the About window; no server nor database name.</summary>
+    FastRestore.Core.AboutInfo About();
 }

@@ -28,7 +28,8 @@ public static class RestorePointPlanner
         Func<string, BackupFileState> fileState,
         string databaseName,
         Guid? currentDatabaseGuid,
-        bool databaseUsesTde = false)
+        bool databaseUsesTde = false,
+        bool withLogs = false)
     {
         var planner = new Context(sets, families, fileState, currentDatabaseGuid, databaseUsesTde);
         var points = new List<RestorePoint>();
@@ -39,8 +40,24 @@ public static class RestorePointPlanner
             points.Add(planner.Point(set));
         }
 
+        if (withLogs)
+        {
+            List<BackupSetRecord> logs = sets
+                .Where(s => s.IsLog && string.Equals(s.DatabaseName, databaseName, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(s => s.FinishDate).ThenBy(s => s.SetId)
+                .ToList();
+            points.AddRange(planner.LogPoints(logs, points));
+            points = points.OrderBy(p => p.FinishDate).ThenBy(p => p.Set.SetId).ToList();
+        }
+
         return points;
     }
+
+    /// <summary>
+    /// The paths of the files of a log point go on the command line of FastTransfer and of the engine (Windows: 32,767
+    /// characters for the whole line).
+    /// </summary>
+    public const int MaximumPathsLength = 24_000;
 
     private sealed class Context
     {
@@ -119,6 +136,149 @@ public static class RestorePointPlanner
             Result(point, files, NotRestorableReason.None, null);
             point.Directory = directories[0];
             return point;
+        }
+
+        /// <summary>
+        /// One point per log backup: the newest restorable full or differential backup that a chain of log backups
+        /// links to it (each log backup starts at or before the end of what precedes it, by LSN), and that chain.
+        /// </summary>
+        public List<RestorePoint> LogPoints(List<BackupSetRecord> logs, List<RestorePoint> basePoints)
+        {
+            var planned = new Dictionary<BackupSetRecord, RestorePoint>();
+            List<BackupSetRecord> chained = logs.Where(l => l.FirstLsn is not null && l.LastLsn is not null).OrderBy(l => l.FirstLsn).ThenBy(l => l.SetId).ToList();
+
+            // Newest base first: a log backup takes the newest base that leads to it, the shortest chain.
+            foreach (RestorePoint basePoint in basePoints.Where(p => p.IsRestorable && p.Set.LastLsn is not null).OrderByDescending(p => p.Set.LastLsn).ThenByDescending(p => p.Set.SetId))
+            {
+                var chain = new List<BackupSetRecord>();
+                var baseFiles = new HashSet<string>(basePoint.Files, StringComparer.OrdinalIgnoreCase);
+                int length = basePoint.Files.Sum(f => f.Length + 1);
+                decimal at = basePoint.Set.LastLsn!.Value;
+                (NotRestorableReason Reason, string? Detail) broken = (NotRestorableReason.None, null);
+
+                // The driver applies every log backup of the database its files hold: one that ends after the point
+                // chosen (log backups appended to one file) would be applied too.
+                BackupSetRecord? latestInFiles = LatestLogIn(basePoint.Files.ToList(), basePoint.Set.DatabaseGuid);
+                while (true)
+                {
+                    BackupSetRecord? next = null;
+                    foreach (BackupSetRecord log in chained)
+                    {
+                        if (log.FirstLsn > at) break;
+                        if (log.LastLsn > at && log.DatabaseGuid == basePoint.Set.DatabaseGuid && !IsOverwrittenEverywhere(log) && (next is null || log.LastLsn > next.LastLsn)) next = log;
+                    }
+
+                    if (next is null || planned.ContainsKey(next)) break;
+                    chain.Add(next);
+                    at = next.LastLsn!.Value;
+
+                    var point = new RestorePoint(next, null);
+                    point.SetLogChain(basePoint, chain, chain.Count, LogDetailsOf);
+                    if (broken.Reason == NotRestorableReason.None)
+                    {
+                        var (files, reason, detail) = OwnFiles(next);
+                        if (reason != NotRestorableReason.None)
+                        {
+                            var probe = new RestorePoint(next, null) { Reason = reason, Detail = detail };
+                            broken = (NotRestorableReason.LogBackupNotRestorable, $"{next.FinishDate:yyyy-MM-dd HH:mm:ss}, {probe.Describe()}");
+                            // the log backup itself: its own reason
+                            point.Reason = reason;
+                            point.Detail = detail;
+                            planned[next] = point;
+                            continue;
+                        }
+
+                        length += files.Where(f => !baseFiles.Contains(f)).Sum(f => f.Length + 1);
+                        if (LatestLogIn(files, next.DatabaseGuid) is { } inFiles && (latestInFiles is null || inFiles.LastLsn > latestInFiles.LastLsn)) latestInFiles = inFiles;
+                        if (OtherSetIn(files, next, basePoint) is { } other) broken = other;
+                        else if (length > MaximumPathsLength) broken = (NotRestorableReason.TooManyLogBackups, chain.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
+
+                    point.Reason = broken.Reason;
+                    point.Detail = broken.Detail;
+
+                    // This point only: the last log backup of the file, and those in files of their own, are not concerned.
+                    if (broken.Reason == NotRestorableReason.None && latestInFiles is not null && latestInFiles.LastLsn > next.LastLsn)
+                    {
+                        point.Reason = NotRestorableReason.LaterLogBackupInSameFile;
+                        point.Detail = $"{latestInFiles.FinishDate:yyyy-MM-dd HH:mm:ss}";
+                    }
+
+                    planned[next] = point;
+                }
+            }
+
+            var result = new List<RestorePoint>();
+            foreach (BackupSetRecord log in logs)
+            {
+                if (planned.TryGetValue(log, out RestorePoint? point))
+                {
+                    result.Add(point);
+                    continue;
+                }
+
+                // No chain leads to it: shown, not restorable (its own problem first, when it has one).
+                var (_, reason, detail) = OwnFiles(log);
+                var orphan = new RestorePoint(log, null) { Reason = reason == NotRestorableReason.None ? NotRestorableReason.LogChainBroken : reason, Detail = detail };
+                orphan.SetLogChain(null, new List<BackupSetRecord> { log }, 1, LogDetailsOf);
+                result.Add(orphan);
+            }
+
+            return result;
+        }
+
+        /// <summary>What the driver would trip on in the files of a log backup: another database, or a newer full or differential.</summary>
+        private (NotRestorableReason, string?)? OtherSetIn(List<string> files, BackupSetRecord log, RestorePoint basePoint)
+        {
+            foreach (BackupSetRecord other in files.SelectMany(f => _setsByPath.TryGetValue(f, out var inFile) ? inFile : new List<BackupSetRecord>()).Distinct())
+            {
+                if (other == log || other == basePoint.Set || other == basePoint.BaseFull || IsOverwrittenEverywhere(other, files)) continue;
+                if (other.DatabaseGuid != log.DatabaseGuid)
+                    return (NotRestorableReason.OtherDatabaseInSameFile, $"{other.DatabaseName}, {other.FinishDate:yyyy-MM-dd HH:mm}");
+                if (!other.IsLog && IsLater(other, basePoint.Set))
+                    return (NotRestorableReason.NewerBackupInSameFile, $"{Describe(other)} of {other.FinishDate:yyyy-MM-dd HH:mm}");
+            }
+
+            return null;
+        }
+
+        /// <summary>The log backup of the database that ends last among those <paramref name="files"/> still hold.</summary>
+        private BackupSetRecord? LatestLogIn(List<string> files, Guid databaseGuid)
+        {
+            BackupSetRecord? latest = null;
+            foreach (BackupSetRecord set in files.SelectMany(f => _setsByPath.TryGetValue(f, out var inFile) ? inFile : new List<BackupSetRecord>()))
+            {
+                if (!set.IsLog || set.LastLsn is null || set.DatabaseGuid != databaseGuid || (latest is not null && set.LastLsn <= latest.LastLsn)) continue;
+                if (!IsOverwrittenEverywhere(set, files)) latest = set;
+            }
+
+            return latest;
+        }
+
+        private bool IsOverwrittenEverywhere(BackupSetRecord set) => IsOverwrittenEverywhere(set, FamiliesOf(set).Select(f => f.PhysicalDeviceName).ToList());
+
+        /// <summary>The files and sizes of a log point, told when asked: the chains of a day share thousands of files.</summary>
+        private RestorePoint.LogDetails LogDetailsOf(RestorePoint point)
+        {
+            var files = new List<string>(point.Base?.Files ?? Array.Empty<string>());
+            var seen = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
+            var logFiles = new List<string>();
+            foreach (BackupSetRecord log in point.LogSets)
+            {
+                foreach (string file in OwnFiles(log).Files)
+                {
+                    if (!logFiles.Contains(file, StringComparer.OrdinalIgnoreCase)) logFiles.Add(file);
+                    if (seen.Add(file)) files.Add(file);
+                }
+            }
+
+            var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            foreach (string file in files)
+            {
+                if (State(file).Length is long size) sizes[file] = size;
+            }
+
+            return new RestorePoint.LogDetails { Files = files, LogFiles = logFiles, FileSizes = sizes };
         }
 
         private static string Describe(BackupSetRecord set) => set.Type switch

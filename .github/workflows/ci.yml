@@ -3,9 +3,12 @@ name: CI
 # Builds the unsigned VSIX and runs the unit tests. SSMS is not installed on the runner: the extension does not
 # compile against SSMS, and the SSMS contract tests are skipped here (run them locally after each SSMS update).
 # Only changes to the code trigger it: documentation alone runs nothing.
+# In a fork, a push to any branch runs it too (enable Actions in the fork once): the pull request template asks for that
+# run. In this repository a push runs it on main only (a branch is checked by its pull request); the other pushes
+# start a workflow whose job is skipped, which uses no runner.
 on:
   push:
-    branches: [main]
+    branches: ['**']
     paths:
       - 'src/**'
       - 'tests/**'
@@ -25,7 +28,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.repository }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -33,12 +36,17 @@ permissions:
 
 jobs:
   build:
+    if: >-
+      github.event_name != 'push' || github.ref == 'refs/heads/main' ||
+      github.repository != 'aetperf/SSMS-FastRestore'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '10.0.x'
 
@@ -46,7 +54,7 @@ jobs:
         shell: pwsh
         run: ./scripts/build.ps1 -Configuration Release
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: FastRestore-vsix-unsigned
           path: artifacts/FastRestore.Vsix.vsix

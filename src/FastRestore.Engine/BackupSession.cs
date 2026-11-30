@@ -16,14 +16,18 @@ internal sealed class BackupSession : IDisposable
     private readonly AdbcDriver _driver;
     private readonly AdbcDatabase _database;
 
-    public BackupSession(string driverPath, string license, string directory, string files, string? restorePoint, string? indexDirectory = null)
+    public BackupSession(string driverPath, string license, string directory, string? files, string? restorePoint, string? indexDirectory = null, string? restoreLog = null)
+        : this(driverPath, Options(license, directory, files, restorePoint, indexDirectory, restoreLog))
+    {
+    }
+
+    public BackupSession(string driverPath, Dictionary<string, string> options)
     {
         if (!File.Exists(driverPath)) throw new ArgumentException($"Driver not found: {driverPath}");
 
         // The driver's own directory first for anything it loads next to it.
         SetDllDirectory(Path.GetDirectoryName(Path.GetFullPath(driverPath)));
         _driver = CAdbcDriverImporter.Load(Path.GetFullPath(driverPath));
-        Dictionary<string, string> options = Options(license, directory, files, restorePoint, indexDirectory);
         try
         {
             _database = _driver.Open(options);
@@ -40,15 +44,36 @@ internal sealed class BackupSession : IDisposable
     public AdbcConnection Connection { get; }
 
     /// <summary>The database options of a backup open (the warm-up uses the same, to index the same files).</summary>
-    public static Dictionary<string, string> Options(string license, string directory, string files, string? restorePoint, string? indexDirectory = null)
+    /// <param name="restoreLog"><c>false</c>: the log backups among the files are never applied to a table (driver 0.8.0+;
+    /// an older driver refuses the option, so it is given only when the caller knows the driver has it).</param>
+    public static Dictionary<string, string> Options(string license, string directory, string? files, string? restorePoint, string? indexDirectory = null, string? restoreLog = null)
     {
         var options = new Dictionary<string, string>
         {
             ["adbc.arpemsbackup.path"] = directory,
-            ["adbc.arpemsbackup.file"] = files,
             ["arpeio.adbc.license_file"] = license,
         };
+
+        // Without file names, the path is the files themselves, full paths separated by ';'.
+        if (!string.IsNullOrWhiteSpace(files)) options["adbc.arpemsbackup.file"] = files!;
         if (!string.IsNullOrWhiteSpace(restorePoint)) options["adbc.arpemsbackup.restore_point"] = restorePoint!;
+        if (!string.IsNullOrWhiteSpace(indexDirectory)) options["adbc.arpemsbackup.index_dir"] = indexDirectory!;
+        if (!string.IsNullOrWhiteSpace(restoreLog)) options["adbc.arpemsbackup.restore_log"] = restoreLog!;
+        return options;
+    }
+
+    /// <summary>
+    /// The options that list the backup sets of files the user picked, in any directories (driver 0.7.0+,
+    /// <c>adbc.arpemsbackup.open=sets</c>): the files are read and their index saved when they have none.
+    /// </summary>
+    public static Dictionary<string, string> SetsOptions(string license, IEnumerable<string> paths, string? indexDirectory = null)
+    {
+        var options = new Dictionary<string, string>
+        {
+            ["adbc.arpemsbackup.path"] = string.Join(";", paths),
+            ["adbc.arpemsbackup.open"] = "sets",
+            ["arpeio.adbc.license_file"] = license,
+        };
         if (!string.IsNullOrWhiteSpace(indexDirectory)) options["adbc.arpemsbackup.index_dir"] = indexDirectory!;
         return options;
     }

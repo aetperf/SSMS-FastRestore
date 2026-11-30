@@ -36,10 +36,20 @@ public sealed class PointItem
 
     public string Time => Point.FinishDate.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
-    public string Kind => Point.Kind == RestorePointKind.Differential ? "Differential" : Point.Set.IsCopyOnly ? "Full (copy-only)" : "Full";
+    public string Kind => Point.Kind switch
+    {
+        RestorePointKind.Log => "Log",
+        RestorePointKind.Differential => "Differential",
+        _ => Point.Set.IsCopyOnly ? "Full (copy-only)" : "Full",
+    };
 
-    /// <summary>● differential, ■ full.</summary>
-    public string Symbol => Point.Kind == RestorePointKind.Differential ? "●" : "■";
+    /// <summary>● differential, ■ full, ▲ log.</summary>
+    public string Symbol => Point.Kind switch
+    {
+        RestorePointKind.Log => "▲",
+        RestorePointKind.Differential => "●",
+        _ => "■",
+    };
 
     public bool IsRestorable => Point.IsRestorable;
 
@@ -48,6 +58,22 @@ public sealed class PointItem
     public string Size => Point.Set.CompressedSize is long bytes ? $"{bytes / 1024d / 1024d:N0} MB" : string.Empty;
 
     public string Files => string.Join(Environment.NewLine, Point.Files);
+}
+
+public static class LogSupport
+{
+    /// <summary>Why "Apply log backups" cannot be ticked with an older FastTransfer.</summary>
+    public static string Note =>
+        $"Applying log backups needs FastTransfer {FastRestore.Core.FastTransfer.FastTransferInstallation.ApplyLogVersion} or later (ArpeMSBackup driver 0.8.1 or later).";
+
+    /// <summary>
+    /// What to do in FastRestore about a refusal of the driver when the log is applied; empty for any other error. The
+    /// driver says what it cannot read as of the end of the log (a transaction still open there), in its own terms.
+    /// </summary>
+    public static string Hint(string? error, RestorePoint point) =>
+        point.Kind == RestorePointKind.Log && error is not null && error.IndexOf("still open where the log read ends", StringComparison.Ordinal) >= 0
+            ? " In FastRestore: choose a later log backup (the one that holds the end of this transaction), or a full or differential backup."
+            : string.Empty;
 }
 
 /// <summary>A column of the restored table, in the summary.</summary>
@@ -107,6 +133,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
     private bool _finished;
     private string? _runStatus;
     private string? _logFile;
+    private string? _summaryText;
 
     public RestoreWizardViewModel(IRestoreBackend backend, ObjectExplorerNode node)
     {
@@ -114,6 +141,8 @@ public sealed class RestoreWizardViewModel : ObservableObject
         _node = node;
         _targetSchema = node.Schema ?? "dbo";
         Target = new TargetSelectorViewModel(backend, _lifetime.Token);
+        Picker.Reload = ReloadPointsAsync;
+        Picker.SetLogSupport(backend.FastTransfer?.AppliesLog != false, LogSupport.Note);
         Target.Changed += (_, _) => UpdateTargetName();
         Target.PropertyChanged += (_, e) =>
         {
@@ -126,19 +155,11 @@ public sealed class RestoreWizardViewModel : ObservableObject
         BackCommand = new RelayCommand(Back, () => CanGoBack);
         NextCommand = new RelayCommand(() => _ = NextAsync(), () => CanGoNext);
         CancelRunCommand = new RelayCommand(() => _run?.Cancel(), () => IsRunning);
+        CopySummaryCommand = new RelayCommand(() => CopyText(_summaryText), () => Finished && _summaryText is not null);
+        AboutCommand = new RelayCommand(() => ShowAbout?.Invoke(_backend.About()));
         OpenTrialCommand = new RelayCommand(() => Open(FastTransferInstallation.TrialUrl));
         OpenOptionsCommand = new RelayCommand(() => _backend.OpenOptions());
-        CopyErrorCommand = new RelayCommand(() =>
-        {
-            try
-            {
-                if (!string.IsNullOrEmpty(Error)) Clipboard.SetText(Error);
-            }
-            catch (Exception)
-            {
-                // The clipboard can be held by another program: the text stays selectable.
-            }
-        }, () => !string.IsNullOrEmpty(Error));
+        CopyErrorCommand = new RelayCommand(() => CopyText(Error), () => !string.IsNullOrEmpty(Error));
         CopyScriptCommand = new RelayCommand(CopyScript, () => Ddl is not null && Command is not null);
         OpenLogCommand = new RelayCommand(() => { if (_logFile is not null) Open(_logFile); }, () => _logFile is not null && File.Exists(_logFile));
         Busy.PropertyChanged += (_, e) =>
@@ -163,6 +184,14 @@ public sealed class RestoreWizardViewModel : ObservableObject
     public RelayCommand NextCommand { get; }
 
     public RelayCommand CancelRunCommand { get; }
+
+    /// <summary>Copies the summary of the run (markdown, for a ticket or a mail); the same text is in Output › FastRestore.</summary>
+    public RelayCommand CopySummaryCommand { get; }
+
+    /// <summary>Opens About SSMS FastRestore (set by the window: <see cref="ShowAbout"/>).</summary>
+    public RelayCommand AboutCommand { get; }
+
+    public Action<AboutInfo>? ShowAbout { get; set; }
 
     public RelayCommand OpenTrialCommand { get; }
 
@@ -379,8 +408,19 @@ public sealed class RestoreWizardViewModel : ObservableObject
         Step = WizardStep.RestorePoint;
         await RunBusyAsync("Reading the backup history and checking the files...", async (ct, _) =>
         {
-            Picker.Load(await _backend.LoadRestorePointsAsync(ct));
+            Picker.Load(await _backend.LoadRestorePointsAsync(Picker.ApplyLogs, ct));
         });
+    }
+
+    /// <summary>"Apply log backups" ticked or not: the history is read again, with or without the log backups.</summary>
+    private async Task ReloadPointsAsync(bool withLogs)
+    {
+        Error = null;
+        await RunBusyAsync(withLogs ? "Reading the log backups and checking their files..." : "Reading the backup history and checking the files...", async (ct, _) =>
+        {
+            Picker.Load(await _backend.LoadRestorePointsAsync(withLogs, ct));
+        });
+        RaiseNavigation();
     }
 
     /// <summary>The window is closing: stop what runs.</summary>
@@ -547,7 +587,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
             Schema = schema;
             if (!schema.Ok)
             {
-                Error = "The backup could not be read: " + schema.Error;
+                Error = schema.LogNotApplied ? schema.Error : "The backup could not be read: " + schema.Error + LogSupport.Hint(schema.Error, point.Point);
                 return;
             }
 
@@ -598,6 +638,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
         LicensePath = _backend.FastTransfer!.LicensePath!,
         ExpectedRows = _liveRows,
         BulkBatchSize = BulkBatch.Parse(BatchSizeText, out _),
+        KeepLogOut = Schema?.LogKeptOut == true,
     };
 
     private string SourceDescription(RestorePoint point) =>
@@ -616,6 +657,16 @@ public sealed class RestoreWizardViewModel : ObservableObject
         IsRunning = true;
         bool created = false;
         _logFile = Path.Combine(_backend.LogDirectory, FastTransferCommand.LogFileName(request));
+        _summaryText = null;
+        var totals = new FastTransferTotals();
+        DateTime started = DateTime.Now;
+        var clock = Stopwatch.StartNew();
+        var result = new TableRestoreResult
+        {
+            Source = $"{_node.Schema}.{_node.Table}",
+            Target = $"[{_destination!.Database}].[{schema}].[{table}]",
+            State = TableRestoreState.Cancelled,
+        };
         try
         {
             Append($"Restoring {_node.Schema}.{_node.Table} from the {point.Kind.ToLowerInvariant()} backup of {point.Point.FinishDate:yyyy-MM-dd HH:mm:ss} into [{schema}].[{table}].");
@@ -634,12 +685,21 @@ public sealed class RestoreWizardViewModel : ObservableObject
             created = true;
 
             Append($"Running FastTransfer (log: {_logFile})...");
-            int exitCode = await _backend.RunFastTransferAsync(FastTransferCommand.Arguments(request), _logFile, Append, ct);
+            int exitCode = await _backend.RunFastTransferAsync(FastTransferCommand.Arguments(request), _logFile, line =>
+            {
+                totals.Observe(line);
+                Append(line);
+            }, ct);
             if (exitCode != 0) throw new InvalidOperationException($"FastTransfer failed (exit code {exitCode}).");
 
             created = false;
+            clock.Stop();
+            result.State = TableRestoreState.Done;
+            result.Rows = totals.Rows;
+            result.Elapsed = clock.Elapsed;
             string storage = _effectiveCompression == TableCompression.Columnstore ? " (clustered columnstore)" : string.Empty;
-            RunStatus = $"✔ [{schema}].[{table}] restored{storage}.";
+            string rows = result.Rows is long count ? $" · {count:N0} rows" : string.Empty;
+            RunStatus = $"✔ [{schema}].[{table}] restored{storage}{rows} · {RestoreSummary.Timing(result)}.";
             Append(RunStatus);
         }
         catch (OperationCanceledException)
@@ -649,6 +709,8 @@ public sealed class RestoreWizardViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            result.State = TableRestoreState.Failed;
+            result.Error = ex.Message;
             RunStatus = "✖ " + ex.Message;
             Append(RunStatus);
         }
@@ -667,6 +729,19 @@ public sealed class RestoreWizardViewModel : ObservableObject
                 }
             }
 
+            clock.Stop();
+            if (result.State != TableRestoreState.Done) result.Elapsed = clock.Elapsed;
+            _summaryText = RestoreSummary.Markdown(
+                $"FastRestore: {_node.Database}.{_node.Schema}.{_node.Table}, {point.Kind.ToLowerInvariant()} backup of {point.Point.FinishDate:yyyy-MM-dd HH:mm:ss}",
+                new[]
+                {
+                    $"Source: {_backend.Source.Server} / {_node.Database}; backup files: {string.Join(", ", point.Point.Files)}",
+                    $"Into: {_destination}",
+                    $"Run: {started:yyyy-MM-dd HH:mm:ss} to {DateTime.Now:HH:mm:ss}; FastTransfer log: {_logFile}",
+                },
+                new[] { result },
+                result.Elapsed);
+            _backend.Report(_summaryText);
             IsRunning = false;
             Finished = true;
         }
@@ -713,9 +788,11 @@ public sealed class RestoreWizardViewModel : ObservableObject
             return;
         }
 
-        string? problem = VersionCheck.Problem(read, point);
+        string? problem = VersionCheck.Problem(read, point, Schema?.LogAppliedLsn);
         if (problem is not null) throw new InvalidOperationException(problem + " Nothing was done.");
-        Append($"Version read from the backup: {read}.");
+        Append(point.Kind == RestorePointKind.Log
+            ? $"Version read from the backup: {read}, with {point.LogCount} log backup(s) applied up to LSN {Schema?.LogAppliedLsn ?? "(not reported)"}."
+            : $"Version read from the backup: {read}.");
     }
     private void Append(string line)
     {
@@ -766,6 +843,19 @@ public sealed class RestoreWizardViewModel : ObservableObject
         catch (Exception)
         {
             // Nothing to do: the link is also shown as text.
+        }
+    }
+
+    private static void CopyText(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (Exception)
+        {
+            // The clipboard can be held by another program: the text stays selectable (and the summary is in Output).
         }
     }
 

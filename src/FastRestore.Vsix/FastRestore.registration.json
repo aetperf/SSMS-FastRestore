@@ -23,8 +23,8 @@
     },
     "fastRestore.general.licensePath": {
       "type": "string",
-      "title": "Licence file",
-      "description": "Full path of the FastTransfer licence (with its ADBC driver block). Empty: FastTransfer.lic next to FastTransfer.exe.",
+      "title": "License file",
+      "description": "Full path of the FastTransfer license (with its ADBC driver block). Empty: FastTransfer.lic next to FastTransfer.exe.",
       "format": "path",
       "pathKind": "file",
       "default": "",
@@ -49,6 +49,40 @@
           "input": {
             "store": "SettingsManager",
             "path": "FastRestore.Vsix.OptionsPage.AllowUnsignedFastTransfer"
+          }
+        }
+      }
+    },
+    "fastRestore.general.indexRead": {
+      "type": "string",
+      "title": "Indexing of compressed backups",
+      "description": "How the first read of a compressed full backup indexes it (ArpeMSBackup 0.6.0 or later, bundled with FastTransfer). FastIndex: only the page headers that name each extent are decompressed, about 12 times less processor, which leaves it to the SQL Server of the machine. FullRead: every page header is read, every block decompressed whole.",
+      "enum": [ "FastIndex", "FullRead" ],
+      "enumItemLabels": [ "FastIndex (default)", "FullRead" ],
+      "default": "FastIndex",
+      "order": 4,
+      "migration": {
+        "pass": {
+          "input": {
+            "store": "SettingsManager",
+            "path": "FastRestore.Vsix.OptionsPage.IndexRead"
+          }
+        }
+      }
+    },
+    "fastRestore.general.fileBrowser": {
+      "type": "string",
+      "title": "Backup file browser",
+      "description": "Where FastRestore Tables from BackupSet... picks the backup files. WindowsExplorer: the Windows file dialog, on this machine, where FastTransfer reads them. SqlServer: the disks of the SQL Server, as SSMS's Locate Backup File; the paths must also be valid on this machine.",
+      "enum": [ "WindowsExplorer", "SqlServer" ],
+      "enumItemLabels": [ "Windows explorer (default)", "SQL Server disks" ],
+      "default": "WindowsExplorer",
+      "order": 5,
+      "migration": {
+        "pass": {
+          "input": {
+            "store": "SettingsManager",
+            "path": "FastRestore.Vsix.OptionsPage.FileBrowser"
           }
         }
       }

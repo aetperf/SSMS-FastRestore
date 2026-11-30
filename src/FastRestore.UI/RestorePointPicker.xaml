@@ -1,6 +1,7 @@
 <UserControl x:Class="FastRestore.UI.RestorePointPicker"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:platformUI="clr-namespace:Microsoft.VisualStudio.PlatformUI;assembly=Microsoft.VisualStudio.Shell.15.0"
              xmlns:local="clr-namespace:FastRestore.UI">
   <!-- DataContext: RestorePointPickerViewModel. -->
   <UserControl.Resources>
@@ -8,6 +9,7 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="/FastRestore.UI;component/Theme.xaml" />
       </ResourceDictionary.MergedDictionaries>
+      <local:VisibleWhenConverter x:Key="VisibleWhen" />
     </ResourceDictionary>
   </UserControl.Resources>
 
@@ -21,12 +23,25 @@
       <ColumnDefinition Width="*" />
     </Grid.ColumnDefinitions>
     <TextBlock Grid.ColumnSpan="2" Text="{Binding PointsSummary}" Margin="0,0,0,10" TextWrapping="Wrap" />
-    <local:RestoreCalendarControl Grid.Row="1" VerticalAlignment="Top" Days="{Binding Days}" SelectedDate="{Binding SelectedDate, Mode=TwoWay}" />
+    <StackPanel Grid.Row="1" VerticalAlignment="Top" Width="252">
+      <local:RestoreCalendarControl Days="{Binding Days}" SelectedDate="{Binding SelectedDate, Mode=TwoWay}" />
+      <!-- The time line of the day: full, differential and, with "Apply log backups", the log backups (trn times). -->
+      <TextBlock Margin="0,10,0,2" FontWeight="SemiBold" Text="{Binding SelectedDate, StringFormat='Time line of {0:d}'}" />
+      <local:DayTimelineControl Points="{Binding TimelinePoints}" SelectedPoint="{Binding SelectedPoint, Mode=TwoWay}"
+                                AutomationProperties.Name="Time line of the day" />
+      <CheckBox Margin="0,6,0,0" Content="Apply log backups" IsChecked="{Binding ApplyLogs, Mode=TwoWay}" IsEnabled="{Binding CanApplyLogs}"
+                Foreground="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowTextBrushKey}}"
+                ToolTip="Shows the log backups of the database and restores a table as of the end of the one chosen: its full or differential backup, then the log backups that follow, applied in order."
+                AutomationProperties.Name="Apply log backups" />
+      <TextBlock Margin="0,3,0,0" Text="{Binding TimelineHint}" TextWrapping="Wrap" FontSize="11" Style="{StaticResource FR.Muted}" />
+      <TextBlock Margin="0,3,0,0" Text="{Binding ApplyLogsNote}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource FR.Warning}"
+                 Visibility="{Binding ApplyLogsNote, Converter={StaticResource VisibleWhen}}" />
+    </StackPanel>
     <DockPanel Grid.Row="1" Grid.Column="1" Margin="20,0,0,0">
       <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,4"
                  Text="{Binding SelectedDate, StringFormat='Backups of {0:d}'}" />
       <TextBox DockPanel.Dock="Bottom" Text="{Binding SelectedPoint.Files, Mode=OneWay}" Height="70" Margin="0,6,0,0" Style="{StaticResource FR.LogBox}" />
-      <ListBox ItemsSource="{Binding DayPoints}" SelectedItem="{Binding SelectedPoint, Mode=TwoWay}" HorizontalContentAlignment="Stretch"
+      <ListBox ItemsSource="{Binding DayPoints}" SelectedItem="{Binding SelectedPoint, Mode=TwoWay}" HorizontalContentAlignment="Stretch" SelectionChanged="OnPointSelected"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled" Style="{StaticResource FR.ListBox}">
         <ListBox.ItemContainerStyle>
           <Style TargetType="ListBoxItem">

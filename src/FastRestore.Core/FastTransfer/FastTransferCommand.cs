@@ -39,6 +39,13 @@ public sealed class FastTransferRequest
 
     /// <summary>Rows per INSERT BULK sub-batch of the target driver; null (or the default) keeps the driver's 1,000,000.</summary>
     public int? BulkBatchSize { get; set; }
+
+    /// <summary>
+    /// The driver took <c>restore_log=false</c> when the engine read the backup (<c>SchemaResult.LogKeptOut</c>): the source
+    /// goes in <c>--sourceconnectstring</c> with <c>adbc.arpemsbackup.restore_log=false</c> (FastTransfer has no other way to
+    /// give the driver this option), so the log backups the files may hold are never applied to the table.
+    /// </summary>
+    public bool KeepLogOut { get; set; }
 }
 
 public static class FastTransferCommand
@@ -52,23 +59,31 @@ public static class FastTransferCommand
     public static IReadOnlyList<string> Arguments(FastTransferRequest request)
     {
         RestorePoint point = request.Point ?? throw new ArgumentException("No restore point.", nameof(request));
-        if (!point.IsRestorable || point.Directory is null) throw new ArgumentException("The restore point is not restorable: " + point.Describe(), nameof(request));
+        bool log = point.Kind == RestorePointKind.Log;
+        if (!point.IsRestorable || (point.Directory is null && !log)) throw new ArgumentException("The restore point is not restorable: " + point.Describe(), nameof(request));
 
         string[] files = point.Files.Select(Path.GetFileName).ToArray()!;
-        if (files.Any(f => string.IsNullOrEmpty(f) || f.IndexOf(';') >= 0))
+        if (files.Any(f => string.IsNullOrEmpty(f)) || point.Files.Any(f => f.IndexOf(';') >= 0))
             throw new ArgumentException("A backup file name contains ';', which FastTransfer uses as a separator.", nameof(request));
 
         int degree = request.Degree ?? (request.ExpectedRows is long rows && rows >= ParallelThreshold ? -2 : 1);
         bool parallel = degree != 1;
-        var arguments = new List<string>
+        var arguments = new List<string> { "--sourceconnectiontype", "backup_mssql" };
+
+        // FastTransfer refuses --sourceserver with --sourceconnectstring: the connection string then names the directory and
+        // the files for the driver, and --sourcedatabase stays for FastTransfer's log.
+        // Log backups applied: the files by their full paths (they are seldom in the directory of the full backup), and
+        // --sourcedatabase names the full or differential backup they are applied to.
+        if (log) arguments.AddRange(new[] { "--sourceconnectstring", LogConnectString(point.Files) });
+        else if (request.KeepLogOut) arguments.AddRange(new[] { "--sourceconnectstring", SourceConnectString(point.Directory!, string.Join(";", files)) });
+        else arguments.AddRange(new[] { "--sourceserver", point.Directory! });
+        arguments.AddRange(new[]
         {
-            "--sourceconnectiontype", "backup_mssql",
-            "--sourceserver", point.Directory,
-            "--sourcedatabase", string.Join(";", files),
+            "--sourcedatabase", log ? string.Join(";", (point.Base?.Files ?? point.Files).Select(Path.GetFileName)) : string.Join(";", files),
             "--sourceschema", request.SourceSchema,
             "--sourcetable", request.SourceTable,
             "--targetconnectiontype", "adbc_mssql",
-        };
+        });
 
         // The driver sizes its sub-batches (--batchsize has no effect on an adbc_* target): another size goes in the
         // target connection string, which then also carries the server, database and Windows logon.
@@ -104,6 +119,24 @@ public static class FastTransferCommand
         });
         return arguments;
     }
+
+    public const string RestoreLogOption = "adbc.arpemsbackup.restore_log";
+
+    /// <summary>
+    /// <c>--sourceconnectstring</c> of a <c>backup_mssql</c> source, as FastTransfer builds it from <c>--sourceserver</c> and
+    /// <c>--sourcedatabase</c> (its BackupSource), with the log kept out of the state of the table.
+    /// </summary>
+    public static string SourceConnectString(string directory, string files) =>
+        "adbc.arpemsbackup.path=" + AdbcMssqlTarget.Quote(directory) +
+        ";adbc.arpemsbackup.file=" + AdbcMssqlTarget.Quote(files) +
+        ";" + RestoreLogOption + "=false";
+
+    /// <summary>
+    /// <c>--sourceconnectstring</c> of a log point: the full backup, its differential and the log backups to apply, by
+    /// their full paths, and <c>restore_log=true</c>: the state of the table at the end of the last log backup.
+    /// </summary>
+    public static string LogConnectString(IEnumerable<string> paths) =>
+        "adbc.arpemsbackup.path=" + AdbcMssqlTarget.Quote(string.Join(";", paths)) + ";" + RestoreLogOption + "=true";
 
     /// <summary>A run id: <c>FR-</c> and the first 8 hex digits of a new GUID.</summary>
     public static string NewRunId() => "FR-" + Guid.NewGuid().ToString("N").Substring(0, 8);

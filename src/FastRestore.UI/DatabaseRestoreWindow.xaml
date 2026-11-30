@@ -18,6 +18,7 @@
       </ResourceDictionary.MergedDictionaries>
       <local:StepVisibilityConverter x:Key="StepVisible" />
       <local:VisibleWhenConverter x:Key="VisibleWhen" />
+      <local:FractionConverter x:Key="Fraction" />
       <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource FR.Muted}">
         <Setter Property="FontSize" Value="11" />
       </Style>
@@ -33,7 +34,13 @@
   <DockPanel Margin="14">
     <!-- Title, the arpe.io logo at the top right -->
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-    <local:ArpeLogo DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,0,0,0" />
+    <!-- The logo, and About under it. -->
+    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,0,0,0">
+      <local:ArpeLogo HorizontalAlignment="Center" />
+      <TextBlock HorizontalAlignment="Center" Margin="0,2,0,0" FontSize="11">
+        <Hyperlink Command="{Binding AboutCommand}" ToolTip="About SSMS FastRestore: versions, FastTransfer found, licenses, Copy diagnostics"><Run Text="About" /></Hyperlink>
+      </TextBlock>
+    </StackPanel>
     <StackPanel>
       <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" />
       <TextBlock Text="{Binding Source}" ToolTip="{Binding Source}" TextTrimming="CharacterEllipsis" Style="{StaticResource FR.Muted}" Margin="0,2,0,0" />
@@ -71,12 +78,38 @@
         <Button Content="FastRestore options..." Command="{Binding OpenOptionsCommand}" HorizontalAlignment="Left" Margin="0,16,0,0" Style="{StaticResource FR.Button}" />
       </StackPanel>
 
+      <!-- Backup files the user picks (the Databases folder) -->
+      <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=BackupFiles}">
+        <TextBlock DockPanel.Dock="Top" FontSize="14" FontWeight="SemiBold" Text="Backup files" Margin="0,0,0,4" />
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Style="{StaticResource FR.Muted}" Margin="0,0,0,10"
+                   Text="The full backup (every stripe), and its differential if any. FastTransfer reads them from this machine: a first read indexes them, which can take minutes for a large compressed backup." />
+
+        <StackPanel DockPanel.Dock="Right" Margin="10,0,0,0" MinWidth="110">
+          <Button Content="Add..." Command="{Binding AddFilesCommand}" Style="{StaticResource FR.Button}" Margin="0,0,0,6" />
+          <Button Content="Remove" Command="{Binding RemoveFileCommand}" Style="{StaticResource FR.Button}" Margin="0,0,0,6" />
+          <Button Content="Remove all" Command="{Binding ClearFilesCommand}" Style="{StaticResource FR.Button}" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+          <StackPanel Orientation="Horizontal" Visibility="{Binding ShowBackupDatabases, Converter={StaticResource VisibleWhen}}" Margin="0,0,0,8">
+            <TextBlock Text="Several databases are in these files. Database:" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox ItemsSource="{Binding BackupDatabases}" SelectedItem="{Binding SelectedBackupDatabase, Mode=TwoWay}" MinWidth="220"
+                      AutomationProperties.Name="Database of the backups" />
+          </StackPanel>
+          <TextBlock Text="{Binding FilesProblems}" Foreground="{StaticResource FR.Warning}" TextWrapping="Wrap"
+                     Visibility="{Binding FilesProblems, Converter={StaticResource VisibleWhen}}" />
+        </StackPanel>
+
+        <ListBox ItemsSource="{Binding BackupFilePaths}" SelectedItem="{Binding SelectedBackupFile, Mode=TwoWay}" Style="{StaticResource FR.ListBox}"
+                 FontFamily="{StaticResource FR.Mono}" ScrollViewer.HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Backup files" />
+      </DockPanel>
+
       <!-- Restore point -->
       <local:RestorePointPicker DataContext="{Binding Picker}"
                                 Visibility="{Binding DataContext.Step, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource StepVisible}, ConverterParameter=RestorePoint}" />
 
       <!-- Tables of the backup -->
-      <Grid Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Tables}">
+      <Grid x:Name="TablesStep" Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Tables}">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
@@ -117,7 +150,8 @@
                 <StackPanel><TextBlock Text="Copy-only" Style="{StaticResource Label}" /><TextBlock Text="{Binding BackupCopyOnly}" Style="{StaticResource Value}" /></StackPanel>
               </UniformGrid>
             </StackPanel>
-            <!-- The backup files and the database files: folded at each opening, ☰ unfolds them. -->
+            <!-- The backup files and the database files: folded at each opening, ☰ unfolds them. At most 30 % of the step's
+                 height, with a scroll bar beyond (a backup striped over 16 files, many .ndf files): the tables keep their room. -->
             <DockPanel Grid.Column="1" VerticalAlignment="Top">
               <ToggleButton x:Name="FilesToggle" DockPanel.Dock="Top" HorizontalAlignment="Right" Style="{StaticResource FR.Toggle}"
                             IsChecked="{Binding ShowFiles, Mode=TwoWay}" Padding="8,4" Margin="12,0,0,0"
@@ -126,6 +160,8 @@
               </ToggleButton>
             <Border Style="{StaticResource FR.Card}" Background="{DynamicResource {x:Static platformUI:EnvironmentColors.ToolWindowBackgroundBrushKey}}" Padding="10,8"
                     Width="400" Margin="12,6,0,0" Visibility="{Binding ShowFiles, Converter={StaticResource VisibleWhen}}">
+              <ScrollViewer x:Name="FilesScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                            MaxHeight="{Binding ActualHeight, ElementName=TablesStep, Converter={StaticResource Fraction}, ConverterParameter=0.3}">
               <StackPanel>
                 <TextBlock Text="Backup files" FontWeight="SemiBold" Margin="0,0,0,6" />
                 <ItemsControl ItemsSource="{Binding BackupFiles}" Margin="0,0,0,8">
@@ -167,6 +203,7 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
               </StackPanel>
+              </ScrollViewer>
             </Border>
             </DockPanel>
           </Grid>
@@ -376,9 +413,14 @@
       <!-- Run -->
       <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=Run}">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-          <Button DockPanel.Dock="Right" Content="Cancel all" Command="{Binding CancelRunCommand}" Margin="10,0,0,0" Style="{StaticResource FR.Button}" />
+          <Button DockPanel.Dock="Right" Content="Cancel all" Command="{Binding CancelRunCommand}" Margin="10,0,0,0" Style="{StaticResource FR.Button}"
+                  Visibility="{Binding IsRunning, Converter={StaticResource VisibleWhen}}" />
+          <Button DockPanel.Dock="Right" Content="Copy summary" Command="{Binding CopySummaryCommand}" Margin="10,0,0,0" Style="{StaticResource FR.Button}"
+                  Visibility="{Binding Finished, Converter={StaticResource VisibleWhen}}"
+                  ToolTip="Copy the summary of the run as a markdown table, for a ticket or a mail. The same summary is in Output › FastRestore." />
           <StackPanel>
-            <TextBlock Text="{Binding RunSummary}" FontWeight="SemiBold" Margin="0,0,0,4" />
+            <TextBlock Text="{Binding RunSummary}" FontWeight="SemiBold" Margin="0,0,0,4" TextWrapping="Wrap"
+                       ToolTip="Backup data: the size of the tables' data in the backup (data pages), not the bytes FastTransfer moved. The throughputs are over the whole run, the tables being restored side by side." />
             <ProgressBar Height="8" Maximum="{Binding Runs.Count, Mode=OneWay}" Value="{Binding RunsDone, Mode=OneWay}" />
           </StackPanel>
         </DockPanel>
@@ -391,8 +433,8 @@
                     <Grid>
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="3*" />
-                        <ColumnDefinition Width="2*" />
-                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="1.5*" />
+                        <ColumnDefinition Width="3*" />
                         <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
                       <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />

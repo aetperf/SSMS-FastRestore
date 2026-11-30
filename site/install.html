@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install SSMS FastRestore</title>
+  <meta name="description" content="Install SSMS FastRestore in SSMS 22, 21 or 20, and set up FastTransfer and its license.">
+  <link rel="icon" href="assets/arpe-logo.png">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img class="logo" src="assets/arpe-logo.png" alt="" width="30" height="24">SSMS FastRestore</a>
+      <nav aria-label="Main">
+        <a href="./">Overview</a>
+        <a href="install.html" aria-current="page">Install</a>
+        <a href="https://github.com/aetperf/SSMS-FastRestore">GitHub</a>
+        <a href="https://fasttransfer.arpe.io">FastTransfer</a>
+        <a href="https://arpe.io">arpe.io</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="wrap">
+        <h1 style="font-size: clamp(30px, 4vw, 40px); margin: 0 0 12px;">Install and configure</h1>
+        <p class="intro">
+          Two parts: the extension, free and open source, from the GitHub releases; and
+          <a href="https://fasttransfer.arpe.io">FastTransfer</a>, which reads the backups, with its license.
+        </p>
+
+        <h2>1. Get FastTransfer</h2>
+        <p>
+          FastTransfer is a commercial product of <a href="https://arpe.io">arpe.io</a>, licensed separately. Ask for a
+          <a href="https://arpe.io/get-trial?product=FastTransfer">trial license</a>, or see
+          <a href="https://fasttransfer.arpe.io">fasttransfer.arpe.io</a>. FastRestore needs:
+        </p>
+        <ul class="checks">
+          <li><b>FastTransfer 1.1.0</b> or later, signed by Architecture &amp; Performance, with a license that holds the
+            ARPE ADBC driver block;</li>
+          <li>the drivers bundled inside it: <b>ArpeMSBackup 0.4.0</b> or later (0.7.0 to restore from backup files
+            picked by hand) and <b>ArpeMSSQL 0.8.3</b> or later.</li>
+        </ul>
+        <p class="note">
+          A release of FastTransfer is a single <code>FastTransfer.exe</code> with the drivers inside. The first run
+          unpacks it into <code>%TEMP%\.net</code>, so the first restore after installing it is slower.
+        </p>
+
+        <h2 style="margin-top: 40px">2. Install the extension</h2>
+        <p>Download the files of the <a href="https://github.com/aetperf/SSMS-FastRestore/releases/latest">latest release</a>.</p>
+        <div class="split">
+          <div class="card">
+            <h3>SSMS 22 / 21</h3>
+            <ol class="steps">
+              <li>Close SSMS.</li>
+              <li>Open <code>FastRestore-&lt;version&gt;.vsix</code>, or run the <code>VSIXInstaller.exe</code> of SSMS
+                (in <code>Common7\IDE</code>) with the file.</li>
+            </ol>
+          </div>
+          <div class="card">
+            <h3>SSMS 20</h3>
+            <ol class="steps">
+              <li>Close SSMS 20.</li>
+              <li>Unzip <code>FastRestore-ssms20-&lt;version&gt;.zip</code>.</li>
+              <li>Run <code>.\install-ssms20.ps1</code> in it (administrator rights, asked through UAC);
+                <code>-Uninstall</code> removes it.</li>
+            </ol>
+          </div>
+        </div>
+        <p class="note"><code>SHA256SUMS</code> holds the SHA-256 of the files of each release.</p>
+
+        <h2 style="margin-top: 40px">3. Configure</h2>
+        <p>
+          In <b>Tools › Options › FastRestore</b> (in SSMS 20, its <b>General</b> page), set FastTransfer.exe and its
+          license, if they are not found where FastRestore looks first.
+        </p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Option</th><th>Default</th></tr></thead>
+            <tbody>
+              <tr><td>FastTransfer.exe</td><td><code>%FASTTRANSFER_HOME%\FastTransfer.exe</code>, then <code>C:\Program Files\FastTransfer\FastTransfer.exe</code></td></tr>
+              <tr><td>License file</td><td><code>FastTransfer.lic</code> next to FastTransfer.exe</td></tr>
+              <tr><td>Allow an unsigned FastTransfer</td><td>Off: only for a development build of FastTransfer</td></tr>
+              <tr><td>Indexing of compressed backups</td><td><b>FastIndex</b>: the first read of a compressed full backup decompresses only what it needs, about 12 times less processor; <b>FullRead</b>: every block decompressed whole</td></tr>
+              <tr><td>Backup file browser</td><td><b>Windows explorer</b> on this machine, or <b>SQL Server disks</b>: the drives and folders of the SQL Server, through its connection</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout">
+          <p>FastTransfer.exe must be signed by <b>Architecture &amp; Performance</b>: a FastTransfer signed by anyone else
+            is refused.</p>
+          <p>Without a usable FastTransfer or license, the wizards open on a single screen that says what is missing.
+            The <b>Output</b> window has a <b>FastRestore</b> pane with the extension's log; the FastTransfer logs go
+            to <code>%LOCALAPPDATA%\FastRestore\logs</code>.</p>
+        </div>
+
+        <h2 style="margin-top: 40px">Requirements</h2>
+        <ul class="checks">
+          <li><b>SSMS 22 or 21</b> (64-bit), or <b>SSMS 20</b> (32-bit, its own build).</li>
+          <li>Full and differential backups <b>on disk</b>. For a database or a table, the backups recorded in the
+            <code>msdb</code> of its server, read at the paths recorded there: run SSMS on the SQL Server machine, or
+            back up to UNC paths. Backup files can also be picked by hand.</li>
+          <li>Windows authentication to the target instance.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>SSMS FastRestore · Apache-2.0 · by <a href="https://arpe.io">Architecture &amp; Performance</a></span>
+      <nav aria-label="Footer">
+        <a href="https://arpe.io">arpe.io</a>
+        <a href="https://fasttransfer.arpe.io">FastTransfer</a>
+        <a href="https://github.com/aetperf/SSMS-FastRestore">GitHub</a>
+        <a href="https://github.com/aetperf/SSMS-FastRestore/releases">Releases</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

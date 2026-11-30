@@ -24,9 +24,53 @@ internal sealed class FakeBackend : IRestoreBackend
     public FastTransferInstallation? FastTransfer { get; } = FastTransferInstallation.Inspect(
         @"C:\FT\FastTransfer.exe", null,
         p => p.StartsWith(@"C:\FT\", StringComparison.OrdinalIgnoreCase),
-        _ => new Version(1, 1, 0));
+        _ => new Version(1, 1, 5));
 
-    public RestoreTarget Source { get; } = new(@"localhost\SS2025", "SalesDb");
+    public RestoreTarget Source { get; private set; } = new(@"localhost\SS2025", "SalesDb");
+
+    // ---- Backup files picked (the Databases folder) ----
+
+    public BackupFileBrowser FileBrowser { get; set; } = BackupFileBrowser.WindowsExplorer;
+
+    /// <summary>The files read: a full striped over two files and a differential of SalesDb, a full of HrDb, a text file.</summary>
+    public Task<SetsResult> ListBackupSetsAsync(IReadOnlyList<string> files, IProgress<IndexProgress>? progress, CancellationToken cancellationToken)
+    {
+        string full = Guid.NewGuid().ToString().ToUpperInvariant(), family = Db.ToString().ToUpperInvariant();
+        string stamp(int days) => DateTime.Today.AddDays(-days).AddHours(2).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        var rows = new List<BackupSetRow>();
+        int media = 0;
+        foreach (string file in files)
+        {
+            string name = Path.GetFileName(file);
+            if (name.StartsWith("SalesDb_FULL_1", StringComparison.OrdinalIgnoreCase)) continue; /* stripe 2 carries both */
+            media++;
+            if (name.StartsWith("SalesDb_FULL", StringComparison.OrdinalIgnoreCase))
+                rows.Add(new BackupSetRow { MediaSet = media, FamilyCount = 2, Files = string.Join(";", files.Where(f => Path.GetFileName(f).StartsWith("SalesDb_FULL", StringComparison.OrdinalIgnoreCase))),
+                    Position = 1, Kind = "full", Usable = true, Complete = true, BackupSetGuid = full, FamilyGuid = family, DatabaseName = "SalesDb", ServerName = @"SQL2019\PROD", FinishDate = stamp(3) });
+            else if (name.StartsWith("SalesDb_DIFF", StringComparison.OrdinalIgnoreCase))
+                rows.Add(new BackupSetRow { MediaSet = media, FamilyCount = 1, Files = file, Position = 1, Kind = "differential", Usable = true, Complete = true,
+                    BackupSetGuid = Guid.NewGuid().ToString(), DifferentialBaseGuid = full, FamilyGuid = family, DatabaseName = "SalesDb", FinishDate = stamp(1) });
+            else if (name.StartsWith("HrDb", StringComparison.OrdinalIgnoreCase))
+                rows.Add(new BackupSetRow { MediaSet = media, FamilyCount = 1, Files = file, Position = 1, Kind = "full", Usable = true, Complete = true,
+                    BackupSetGuid = Guid.NewGuid().ToString(), FamilyGuid = Guid.NewGuid().ToString(), DatabaseName = "HrDb", FinishDate = stamp(2) });
+            else
+                rows.Add(new BackupSetRow { MediaSet = media, FamilyCount = 1, Files = file });
+        }
+
+        return Task.FromResult(new SetsResult { Ok = true, Sets = rows.ToArray() });
+    }
+
+    public BackupFileState FileState(string path) => new(true, DateTime.Today, 3_100_000_000);
+
+    public void UseSourceDatabase(string database) => Source = new RestoreTarget(Source.Server, database);
+
+    public Task<IReadOnlyList<string>> ServerDrivesAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>(new[] { @"C:\", @"D:\" });
+
+    public Task<IReadOnlyList<ServerFileEntry>> ServerDirectoryAsync(string path, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ServerFileEntry>>(path.Equals(@"D:\Backups\", StringComparison.OrdinalIgnoreCase)
+            ? new[] { new ServerFileEntry("old", true), new ServerFileEntry("SalesDb_FULL_1.bak", false, 27_600_000_000), new ServerFileEntry("SalesDb_FULL_2.bak", false, 27_600_000_000),
+                      new ServerFileEntry("SalesDb_DIFF_1.bak", false, 3_100_000_000), new ServerFileEntry("readme.txt", false, 1_200) }
+            : new[] { new ServerFileEntry("Backups", true), new ServerFileEntry("Data", true) });
 
     /// <summary>Tables restored by the fake runs: they exist afterwards, created by FastRestore.</summary>
     private readonly List<(string Database, string Schema, string Name)> _restored = new();
@@ -51,7 +95,7 @@ internal sealed class FakeBackend : IRestoreBackend
 
     public Task<string?> GetRemoteWarningAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 
-    public Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(bool withLogs, CancellationToken cancellationToken)
     {
         var sets = new List<BackupSetRecord>();
         var families = new List<MediaFamilyRecord>();
@@ -62,7 +106,9 @@ internal sealed class FakeBackend : IRestoreBackend
             {
                 DatabaseName = "SalesDb", SetId = ++id, BackupSetUuid = Guid.NewGuid(), DatabaseGuid = Db, Type = type, FinishDate = finish,
                 StartDate = finish.AddMinutes(-7), Position = 1, MediaSetId = id, DifferentialBaseGuid = baseFull?.BackupSetUuid,
-                CompressedSize = type == 'I' ? 3_100_000_000 : 55_200_000_000, BackupSize = type == 'I' ? 3_400_000_000 : 61_000_000_000, ServerName = @"SQL2019\PROD", SoftwareVersion = "15.0.4430",
+                CompressedSize = type == 'L' ? 42_000_000 : type == 'I' ? 3_100_000_000 : 55_200_000_000, BackupSize = type == 'I' ? 3_400_000_000 : 61_000_000_000, ServerName = @"SQL2019\PROD", SoftwareVersion = "15.0.4430",
+                // LSNs follow the time: a backup ends where the log has got to, a log backup starts where the one before ended
+                LastLsn = Lsn(finish),
             };
             sets.Add(set);
             families.Add(new MediaFamilyRecord { MediaSetId = id, FamilySequenceNumber = 1, DeviceType = 2, PhysicalDeviceName = file });
@@ -74,9 +120,26 @@ internal sealed class FakeBackend : IRestoreBackend
         Add('I', day.AddDays(1).AddHours(2), @"D:\Backups\SalesDb_DIFF_1.bak", full);
         Add('I', day.AddDays(2).AddHours(2), @"D:\Backups\SalesDb_DIFF_2.bak", full);
         Add('I', day.AddDays(2).AddHours(14), @"D:\Backups\SalesDb_DIFF_3.bak", full);
-        IReadOnlyList<RestorePoint> points = RestorePointPlanner.Plan(sets, families, p => p.EndsWith("DIFF_3.bak") ? BackupFileState.Missing : new BackupFileState(true, null, p.EndsWith("FULL.bak") ? 55_200_000_000 : 3_100_000_000), "SalesDb", Db);
+
+        // A log backup every 30 minutes from the full backup on, in another folder; one of them is lost (the chain breaks
+        // until the next differential backup).
+        DateTime previous = day.AddHours(2).AddMinutes(-7);
+        DateTime lost = day.AddDays(1).AddHours(17);
+        for (DateTime t = day.AddHours(2).AddMinutes(30); t <= DateTime.Today.AddHours(20); t = t.AddMinutes(30))
+        {
+            BackupSetRecord log = Add('L', t, $@"D:\Backups\LOG\SalesDb_LOG_{t:yyyyMMdd_HHmm}.trn");
+            log.FirstLsn = Lsn(previous);
+            log.StartDate = t.AddSeconds(-4);
+            previous = t;
+        }
+
+        IReadOnlyList<RestorePoint> points = RestorePointPlanner.Plan(sets, families,
+            p => p.EndsWith("DIFF_3.bak") || p.EndsWith($"LOG_{lost:yyyyMMdd_HHmm}.trn") ? BackupFileState.Missing : new BackupFileState(true, null, p.EndsWith("FULL.bak") ? 55_200_000_000 : p.EndsWith(".trn") ? 42_000_000 : 3_100_000_000),
+            "SalesDb", Db, withLogs: withLogs);
         return Task.FromResult(points);
     }
+
+    private static decimal Lsn(DateTime time) => 1000m * 1_000_000_000_000_000m + (decimal)(long)(time - DateTime.Today.AddDays(-10)).TotalSeconds * 100_000m + 1;
 
     public Task<bool> ObjectExistsAsync(RestoreTarget target, string schema, string name, CancellationToken cancellationToken) =>
         Task.FromResult(_restored.Any(r => r.Database == target.Database && r.Schema == schema && r.Name == name));
@@ -189,6 +252,9 @@ internal sealed class FakeBackend : IRestoreBackend
         return Task.Delay(50, cancellationToken);
     }
 
+    /// <summary>The rows the fake FastTransfer says it loaded into Customers.</summary>
+    public const long CustomersRowsLoaded = 98_765;
+
     public async Task<int> RunFastTransferAsync(IReadOnlyList<string> arguments, string logFile, Action<string> output, CancellationToken cancellationToken)
     {
         string table = arguments[arguments.ToList().IndexOf("--sourcetable") + 1];
@@ -201,6 +267,9 @@ internal sealed class FakeBackend : IRestoreBackend
         string Value(string option) => arguments[arguments.ToList().IndexOf(option) + 1];
         lock (Sql) Sql.Add("LOAD " + Value("--targettable") + " " + string.Join(" ", arguments));
         if (table == "OrderLines") return 1;
+
+        // FastTransfer's totals, for one table: the others keep the rows of the backup statistics.
+        if (table == "Customers") await Task.Run(() => output("12:00:00 INF Total rows : " + CustomersRowsLoaded.ToString(System.Globalization.CultureInfo.InvariantCulture)), cancellationToken);
         lock (_restored) _restored.Add((Value("--targetdatabase"), Value("--targetschema"), Value("--targettable")));
         return 0;
     }
@@ -208,4 +277,36 @@ internal sealed class FakeBackend : IRestoreBackend
     public void OpenOptions()
     {
     }
+
+    /// <summary>The summaries written to Output › FastRestore.</summary>
+    public List<string> Reports { get; } = new();
+
+    public void Report(string summary)
+    {
+        lock (Reports) Reports.Add(summary);
+    }
+
+    public FastRestore.Core.AboutInfo About() => new()
+    {
+        ExtensionVersion = "0.2.0-smoke",
+        PackageVersion = "0.2.0",
+        Build = "SSMS 21/22",
+        SsmsVersion = "22.11.12306.390",
+        Runtime = ".NET Framework 4.8.9310.0, 64-bit",
+        Windows = "Microsoft Windows 10.0.26300 (X64)",
+        FastTransferPath = @"C:\Users\smoke\Tools\FT\FastTransfer.exe",
+        FastTransferFound = true,
+        FastTransferVersion = new Version(1, 1, 1, 0),
+        SignatureValid = true,
+        Signer = "CN=Architecture & Performance, O=Architecture & Performance, C=FR",
+        LicensePath = @"C:\Users\smoke\Tools\FT\FastTransfer.lic",
+        DriverPath = @"C:\Users\smoke\AppData\Local\FastRestore\drivers\Z9InHszQwBNL\arpemsbackup_adbc_driver.dll",
+        DriverHash = "1a2b3c4d5e6f",
+        PrivateFolders = new[]
+        {
+            new KeyValuePair<string, string>(@"C:\Users\smoke\AppData\Local", "%LOCALAPPDATA%"),
+            new KeyValuePair<string, string>(@"C:\Users\smoke", "%USERPROFILE%"),
+        },
+        UserName = "smoke",
+    };
 }

@@ -9,9 +9,11 @@ name: Release
 # the assemblies, the engine and the SSMS 20 install script, Authenticode by CodeSignTool (sslcom/esigner-codesign, one
 # OTP for the batch, pre-signing malware scan), as in the FastTransfer release pipeline; the signed files go into the
 # .vsix and the SSMS 20 zip.
-# The .vsix package itself is NOT signed: its OPC signature needs eSigner CKA + OpenVsixSignTool, which sign a hash
-# that eSigner's malware blocker has not scanned ("hash needs to be scanned first", then "Bad Key"), and the blocker
-# stays on for the certificate (FastTransfer, FastBCP...).
+# Then the .vsix package itself (an OPC signature, which CodeSignTool does not make): eSigner CKA puts the certificate
+# in the Windows store of the runner, OpenVsixSignTool signs with it. It failed while eSigner's malware blocker covered
+# the certificate ("hash needs to be scanned first", then "Bad Key"); SSL.com lifted it for the .vsix signature on
+# 2026-11-26. It does not fail the release: if it fails, the .vsix is published unsigned (its files still signed), as
+# before, and the release notes and the job summary say so.
 # The VSIX version is X.Y.Z.<run number>: it grows with each run, so a release installs over its previews.
 on:
   push:
@@ -33,6 +35,10 @@ jobs:
     permissions:
       contents: write
     env:
+      CKA_URL: https://github.com/SSLcom/eSignerCKA/releases/download/v1.1.2/SSL.COM-eSigner-CKA_1.1.2.zip
+      CKA_SHA256: 071ca52986795e7a00dfbd87cc5818d03af74daac32dfe32afd4171b676c4d13
+      OVST_URL: https://github.com/SSLcom/eSignerCKA/releases/download/v1.1.2/OpenVsixSignTool_1.0.0-x64.zip
+      OVST_SHA256: c40e5286b3f0cd53d67adabde185cf2dff1b7761c82420a20f796ada980ae3d9
       PUBLISHER: Architecture & Performance
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -175,6 +181,98 @@ jobs:
             $zip.Dispose()
           }
 
+      - name: eSigner CKA (the certificate in the Windows store, for the VSIX signature)
+        id: cka
+        continue-on-error: true
+        shell: pwsh
+        env:
+          ES_USERNAME: ${{ secrets.SSL_ESIGNER_ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.SSL_ESIGNER_ES_PASSWORD }}
+          ES_TOTP: ${{ secrets.SSL_ESIGNER_TOTP }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'cka'
+          $install = Join-Path $env:USERPROFILE 'eSignerCKA'
+          New-Item -ItemType Directory -Force $work, $install | Out-Null
+          Invoke-WebRequest $env:CKA_URL -OutFile "$work/cka.zip"
+          if ((Get-FileHash "$work/cka.zip" -Algorithm SHA256).Hash -ne $env:CKA_SHA256) { throw 'eSigner CKA: unexpected download.' }
+          Expand-Archive "$work/cka.zip" $work -Force
+          $setup = Get-ChildItem $work -Recurse -Filter *.exe | Select-Object -First 1
+          $process = Start-Process $setup.FullName -ArgumentList '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=`"$install`"" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "eSigner CKA setup exit code $($process.ExitCode)." }
+          # As in SSL.com's sample (SSLcom/esigner-sample): register the eSigner key storage provider, initialize the CSP.
+          foreach ($exe in 'RegisterKSP.exe', 'eSignerCSP.Config.exe') {
+            $path = Join-Path $install $exe
+            if (Test-Path $path) { & $path | Out-Null; Write-Host "$exe exit code $LASTEXITCODE" } else { Write-Host "::warning::$exe not in $install" }
+          }
+          $tool = Join-Path $install 'eSignerCKATool.exe'
+          # Production mode; master.key is where the tool keeps its key on this runner (thrown away with it).
+          & $tool config -mode product -user $env:ES_USERNAME -pass $env:ES_PASSWORD -totp $env:ES_TOTP -key (Join-Path $install 'master.key') -r
+          & $tool unload
+          & $tool load
+          $certificate = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+            Where-Object { $_.Subject -match "O=$([regex]::Escape($env:PUBLISHER))(,|$)" -and $_.NotAfter -gt (Get-Date) } | Select-Object -First 1
+          if (-not $certificate) { throw "eSigner CKA: no code signing certificate of $env:PUBLISHER in the store." }
+          "CERT_THUMBPRINT=$($certificate.Thumbprint)" >> $env:GITHUB_ENV
+          Write-Host "Certificate $($certificate.Subject), valid until $($certificate.NotAfter.ToString('yyyy-MM-dd'))"
+          # Where its key is (provider, container): no secret, for a failure of the VSIX signature.
+          certutil -user -store My $certificate.Thumbprint | Select-String -Pattern 'Provider|Container|Algorithm|Key Spec' | ForEach-Object { Write-Host $_.Line.Trim() }
+          $global:LASTEXITCODE = 0
+
+      - name: Sign the VSIX (OpenVsixSignTool)
+        id: vsix
+        if: steps.cka.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # OpenVsixSignTool targets .NET 6: on the newest runtime of the runner.
+          $env:DOTNET_ROLL_FORWARD = 'LatestMajor'
+          $vsix = (Resolve-Path artifacts/FastRestore.Vsix.vsix).Path
+          $unsigned = "$vsix.unsigned"
+          Copy-Item $vsix $unsigned
+          try {
+            $work = Join-Path $env:RUNNER_TEMP 'ovst'
+            New-Item -ItemType Directory -Force $work | Out-Null
+            Invoke-WebRequest $env:OVST_URL -OutFile "$work/ovst.zip"
+            if ((Get-FileHash "$work/ovst.zip" -Algorithm SHA256).Hash -ne $env:OVST_SHA256) { throw 'OpenVsixSignTool: unexpected download.' }
+            Expand-Archive "$work/ovst.zip" $work -Force
+            & "$work/OpenVsixSignTool.exe" sign --sha1 $env:CERT_THUMBPRINT --timestamp http://ts.ssl.com -ta sha256 -fd sha256 $vsix | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "OpenVsixSignTool exit code $LASTEXITCODE." }
+            # The signature checked as the VSIX Installer reads it: System.IO.Packaging, in Windows PowerShell.
+            $check = @'
+          Add-Type -AssemblyName WindowsBase
+          $package = [System.IO.Packaging.Package]::Open($args[0], 'Open', 'Read')
+          try {
+            $manager = New-Object System.IO.Packaging.PackageDigitalSignatureManager $package
+            if (-not $manager.IsSigned) { 'The VSIX holds no signature.'; exit 2 }
+            $result = $manager.VerifySignatures($false)
+            foreach ($s in $manager.Signatures) { "Signed by $(([System.Security.Cryptography.X509Certificates.X509Certificate2]$s.Signer).Subject), $($s.SignedParts.Count) parts" }
+            "Verify: $result"
+            if ($result -ne 'Success') { exit 1 }
+          }
+          finally { $package.Close() }
+          '@
+            Set-Content "$work/check.ps1" $check -Encoding utf8
+            powershell -NoProfile -ExecutionPolicy Bypass -File "$work/check.ps1" $vsix | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "VSIX signature check exit code $LASTEXITCODE." }
+            Remove-Item $unsigned
+          }
+          catch {
+            # The release goes on with the .vsix unsigned, as it was before this step.
+            Copy-Item $unsigned $vsix -Force
+            Remove-Item $unsigned
+            Write-Host "::warning::VSIX not signed: $_"
+            throw
+          }
+
+      - name: Unload the eSigner CKA certificate
+        if: always() && steps.cka.outcome != 'skipped'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $tool = Join-Path $env:USERPROFILE 'eSignerCKA/eSignerCKATool.exe'
+          if (Test-Path $tool) { & $tool unload | Out-Null }
+          $global:LASTEXITCODE = 0
+
       - name: Assets
         shell: pwsh
         env:
@@ -199,14 +297,20 @@ jobs:
           NAME: ${{ steps.version.outputs.name }}
           VERSION: ${{ steps.version.outputs.version }}
           PREVIEW: ${{ steps.version.outputs.preview }}
+          VSIX_SIGNED: ${{ steps.vsix.outcome == 'success' }}
         run: |
+          $signature = if ($env:VSIX_SIGNED -eq 'true') {
+            'The extension is signed by Architecture & Performance: its assemblies, engine and install script, and the `.vsix` package.'
+          } else {
+            'The extension''s assemblies, engine and install script are signed by Architecture & Performance. The `.vsix` package itself is not signed: the VSIX Installer shows no digital signature for it.'
+          }
+          "VSIX package signed: $env:VSIX_SIGNED" >> $env:GITHUB_STEP_SUMMARY
           $notes = @"
           SSMS FastRestore $env:NAME (VSIX version $env:VERSION)$(if ($env:PREVIEW -eq 'true') { ', preview release' }).
 
           Restores tables from SQL Server full and differential backups, from the Object Explorer of SSMS, with FastTransfer
           (commercial, licensed separately, not included: FastTransfer 1.1.0 or later, signed by Architecture & Performance).
-          The extension's assemblies, engine and install script are signed by Architecture & Performance. The ``.vsix``
-          package itself is not signed yet: the VSIX Installer shows no digital signature for it.
+          $signature
 
           **SSMS 22 / 21**: close SSMS, then open ``FastRestore-$env:NAME.vsix`` (or run the ``VSIXInstaller.exe`` of SSMS,
           in ``Common7\IDE``, with the file).
@@ -214,7 +318,7 @@ jobs:
           **SSMS 20**: close SSMS 20, unzip ``FastRestore-ssms20-$env:NAME.zip`` and run ``.\install-ssms20.ps1`` in it
           (administrator rights, asked through UAC). ``-Uninstall`` removes it.
 
-          Then set FastTransfer.exe and its licence in Tools > Options > FastRestore. See the
+          Then set FastTransfer.exe and its license in Tools > Options > FastRestore. See the
           [README](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/README.md).
 
           ``SHA256SUMS`` holds the SHA-256 of the assets.
