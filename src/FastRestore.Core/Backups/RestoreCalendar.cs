@@ -14,6 +14,9 @@ public enum DayMark
 
     /// <summary>The latest restorable point of the day is a differential (full + differential): green circle.</summary>
     Differential,
+
+    /// <summary>The latest restorable point of the day is the end of a log backup (log backups applied): green triangle.</summary>
+    Log,
 }
 
 /// <summary>The points of one day, for the calendar mark and the day's timeline.</summary>
@@ -34,7 +37,13 @@ public sealed class RestoreDay
     /// <summary>The latest restorable point of the day: the default choice.</summary>
     public RestorePoint? Latest { get; }
 
-    public DayMark Mark => Latest is null ? DayMark.None : Latest.Kind == RestorePointKind.Differential ? DayMark.Differential : DayMark.Full;
+    public DayMark Mark => Latest?.Kind switch
+    {
+        null => DayMark.None,
+        RestorePointKind.Log => DayMark.Log,
+        RestorePointKind.Differential => DayMark.Differential,
+        _ => DayMark.Full,
+    };
 }
 
 public static class RestoreCalendar

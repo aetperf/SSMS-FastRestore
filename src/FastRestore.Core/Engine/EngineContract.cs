@@ -35,6 +35,24 @@ public sealed class SchemaResult
     [DataMember(Name = "backupChain", Order = 5, EmitDefaultValue = false)]
     public string? BackupChain { get; set; }
 
+    /// <summary>
+    /// The driver was told never to apply the log backups among the files (<c>adbc.arpemsbackup.restore_log=false</c>, driver
+    /// 0.8.0+) and took it: FastTransfer is given the same option, so it loads the table as it was read here.
+    /// </summary>
+    [DataMember(Name = "logKeptOut", Order = 6, EmitDefaultValue = false)]
+    public bool LogKeptOut { get; set; }
+
+    /// <summary>Log backups were to be applied (<c>restore_log=true</c>) and this driver cannot (older than 0.8.1): nothing was read.</summary>
+    [DataMember(Name = "logNotApplied", Order = 7, EmitDefaultValue = false)]
+    public bool LogNotApplied { get; set; }
+
+    /// <summary>
+    /// Log backups applied (<c>restore_log=true</c>, driver 0.8.1+): the LSN of the last log record read, as the driver
+    /// writes it (<c>ARPEMSBACKUP:log_applied_lsn</c>, <c>0000002E:00000192:0001</c>). The table is read as of that record.
+    /// </summary>
+    [DataMember(Name = "logAppliedLsn", Order = 8, EmitDefaultValue = false)]
+    public string? LogAppliedLsn { get; set; }
+
     public string ToJson()
     {
         using var stream = new MemoryStream();
@@ -82,6 +100,18 @@ public sealed class TablesResult
     /// <summary>The driver has no catalog (older than 0.4.0): FastTransfer must be updated, or the option FastTransfer.exe set to a newer one.</summary>
     [DataMember(Name = "needsNewerDriver", Order = 8, EmitDefaultValue = false)]
     public bool NeedsNewerDriver { get; set; }
+
+    /// <summary><see cref="SchemaResult.LogKeptOut"/>.</summary>
+    [DataMember(Name = "logKeptOut", Order = 9, EmitDefaultValue = false)]
+    public bool LogKeptOut { get; set; }
+
+    /// <summary><see cref="SchemaResult.LogNotApplied"/>.</summary>
+    [DataMember(Name = "logNotApplied", Order = 10, EmitDefaultValue = false)]
+    public bool LogNotApplied { get; set; }
+
+    /// <summary><see cref="SchemaResult.LogAppliedLsn"/>.</summary>
+    [DataMember(Name = "logAppliedLsn", Order = 11, EmitDefaultValue = false)]
+    public string? LogAppliedLsn { get; set; }
 
     public string ToJson() => Json.Write(this);
 
@@ -147,6 +177,10 @@ public sealed class BackupSetRow
     [DataMember(Name = "softwareVersion", Order = 15, EmitDefaultValue = false)] public string? SoftwareVersion { get; set; }
     [DataMember(Name = "absentFiles", Order = 16, EmitDefaultValue = false)] public int AbsentFiles { get; set; }
     [DataMember(Name = "problem", Order = 17, EmitDefaultValue = false)] public string? Problem { get; set; }
+
+    /// <summary>FirstLSN and LastLSN as the driver writes them, <c>vlf:block:slot</c> in decimal (driver 0.8.0+).</summary>
+    [DataMember(Name = "firstLsn", Order = 18, EmitDefaultValue = false)] public string? FirstLsn { get; set; }
+    [DataMember(Name = "lastLsn", Order = 19, EmitDefaultValue = false)] public string? LastLsn { get; set; }
 }
 
 /// <summary>A user table of the backup with <c>sp_spaceused</c>'s figures (8 KB pages) and its columns in order.</summary>

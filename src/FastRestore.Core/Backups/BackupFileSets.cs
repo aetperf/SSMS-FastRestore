@@ -32,6 +32,21 @@ public sealed class BackupFileSets
         Sets.Where(s => s.IsFull || s.IsDifferential).Select(s => s.DatabaseName).Where(n => n.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
 
+    /// <summary>
+    /// What to tell of the log backups among the files (the driver lists them from 0.8.0): they are left out, a table is
+    /// restored as a full or differential backup holds it. Null when there is none.
+    /// </summary>
+    public string? LogBackupsNote
+    {
+        get
+        {
+            int logs = Sets.Count(s => s.IsLog);
+            return logs == 0 ? null
+                : (logs == 1 ? "1 log backup in these files is not used" : $"{logs} log backups in these files are not used") +
+                  " unless Apply log backups is ticked on the next screen: a table is restored as of the end of a full or differential backup.";
+        }
+    }
+
     /// <param name="state">What this machine sees of a file: the size of a backup is that of its files, summed (the driver
     /// does not tell it); more than the backup when its files hold other backups too.</param>
     /// <param name="compressed">Whether a file is a compressed backup (<see cref="IsCompressedFile"/>), null if unknown.</param>
@@ -85,6 +100,8 @@ public sealed class BackupFileSets
                 SoftwareVersion = row.SoftwareVersion,
                 CompressedSize = lengths.Length > 0 && lengths.All(l => l is not null) ? lengths.Sum() : null,
                 Compressed = media.Length > 0 ? compressed?.Invoke(media[0]) : null,
+                FirstLsn = Lsn(row.FirstLsn),
+                LastLsn = Lsn(row.LastLsn),
             });
         }
 
@@ -120,6 +137,36 @@ public sealed class BackupFileSets
         _ when kind.StartsWith("file", StringComparison.OrdinalIgnoreCase) => 'F',
         _ => '?',
     };
+
+    /// <summary>
+    /// The driver's <c>vlf:block:slot</c> (decimal) as msdb's number: the VLF, the block on 10 digits, the slot on 5
+    /// (<c>44:3617:1</c> is <c>44000000361700001</c>). Null when absent, or <c>0:0:0</c>.
+    /// </summary>
+    public static decimal? Lsn(string? text)
+    {
+        string[] parts = (text ?? string.Empty).Split(':');
+        if (parts.Length != 3) return null;
+        if (!ulong.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out ulong vlf) ||
+            !ulong.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out ulong block) ||
+            !ulong.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out ulong slot)) return null;
+        if (block > 9_999_999_999 || slot > 99_999) return null;
+        decimal lsn = vlf * 1_000_000_000_000_000m + block * 100_000m + slot;
+        return lsn == 0 ? null : lsn;
+    }
+
+    /// <summary>
+    /// An LSN as the driver writes it in the metadata of a read, <c>vlf:block:slot</c> in hexadecimal
+    /// (<c>0000002E:00000192:0001</c>), as msdb's number (<c>46000000040200001</c>). Null when it is not one.
+    /// </summary>
+    public static decimal? HexLsn(string? text)
+    {
+        string[] parts = (text ?? string.Empty).Trim().Split(':');
+        if (parts.Length != 3) return null;
+        if (!ulong.TryParse(parts[0], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong vlf) ||
+            !ulong.TryParse(parts[1], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong block) ||
+            !ulong.TryParse(parts[2], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong slot)) return null;
+        return Lsn($"{vlf}:{block}:{slot}");
+    }
 
     private static DateTime? Date(string? text) =>
         DateTime.TryParseExact(text, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime d) ? d : null;

@@ -41,6 +41,17 @@ The most recent restorable point is selected.
 
 ![Choosing the restore point](docs/images/table-1-point.png)
 
+Under the calendar, a **time line** of the day shows its backups from 0 h to 24 h; a click picks the nearest one.
+Tick **Apply log backups** to see the log backups of the database too (▲, one tick per `.trn` on the time line) and
+to choose the end of one: the table is then read from the full or differential backup before it and the log backups
+that follow, applied in order. A log backup is grey when the chain to it is broken (a log backup missing or
+overwritten in between), or when its file also holds a later log backup (log backups appended to one file: the last
+one of the file can be chosen). This needs **FastTransfer 1.1.5 or later** (ArpeMSBackup driver 0.8.1, which replays
+the log on the pages it reads); with an older one the box is greyed. It is off by default: without it, nothing
+changes. The driver refuses by name what it cannot read as of the end of a log backup, a table changed by a
+transaction still open there for instance: choose a later log backup, or a full or differential one. A point inside
+a log backup (a time of your choice) is not offered.
+
 ### Restore several tables, or dropped tables
 
 In a minute: `nation`, `region` and `part` of `tpch_100`, from its last differential backup, into the schema
@@ -135,7 +146,11 @@ whole log.
   extended property `FastRestore.Source` (the backup it comes from), which is what allows it to be overwritten later.
 - The **columns of the backup**, with their types and nullability; the computed columns that are not persisted, with
   their definition read from the backup (so also for a dropped table).
-- The **rows** of the backup, as of the end of the full or differential backup chosen. Log backups are not applied.
+- The **rows** of the backup, as of the end of the full or differential backup chosen. Log backups are not applied,
+  even when the files hold some: with FastTransfer 1.1.4 or later, FastRestore tells the backup driver so
+  (`adbc.arpemsbackup.restore_log=false`), and log backups among the files you pick are left out. With **Apply log
+  backups** (FastTransfer 1.1.5 or later) and the end of a log backup chosen, the driver applies them
+  (`restore_log=true`), and FastRestore checks that the log was applied up to that log backup, no further.
 - **Not** restored: the indexes other than the columnstore you may choose, constraints (keys, foreign keys, checks,
   defaults), triggers and permissions.
 

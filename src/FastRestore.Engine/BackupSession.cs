@@ -16,8 +16,8 @@ internal sealed class BackupSession : IDisposable
     private readonly AdbcDriver _driver;
     private readonly AdbcDatabase _database;
 
-    public BackupSession(string driverPath, string license, string directory, string files, string? restorePoint, string? indexDirectory = null)
-        : this(driverPath, Options(license, directory, files, restorePoint, indexDirectory))
+    public BackupSession(string driverPath, string license, string directory, string? files, string? restorePoint, string? indexDirectory = null, string? restoreLog = null)
+        : this(driverPath, Options(license, directory, files, restorePoint, indexDirectory, restoreLog))
     {
     }
 
@@ -44,16 +44,21 @@ internal sealed class BackupSession : IDisposable
     public AdbcConnection Connection { get; }
 
     /// <summary>The database options of a backup open (the warm-up uses the same, to index the same files).</summary>
-    public static Dictionary<string, string> Options(string license, string directory, string files, string? restorePoint, string? indexDirectory = null)
+    /// <param name="restoreLog"><c>false</c>: the log backups among the files are never applied to a table (driver 0.8.0+;
+    /// an older driver refuses the option, so it is given only when the caller knows the driver has it).</param>
+    public static Dictionary<string, string> Options(string license, string directory, string? files, string? restorePoint, string? indexDirectory = null, string? restoreLog = null)
     {
         var options = new Dictionary<string, string>
         {
             ["adbc.arpemsbackup.path"] = directory,
-            ["adbc.arpemsbackup.file"] = files,
             ["arpeio.adbc.license_file"] = license,
         };
+
+        // Without file names, the path is the files themselves, full paths separated by ';'.
+        if (!string.IsNullOrWhiteSpace(files)) options["adbc.arpemsbackup.file"] = files!;
         if (!string.IsNullOrWhiteSpace(restorePoint)) options["adbc.arpemsbackup.restore_point"] = restorePoint!;
         if (!string.IsNullOrWhiteSpace(indexDirectory)) options["adbc.arpemsbackup.index_dir"] = indexDirectory!;
+        if (!string.IsNullOrWhiteSpace(restoreLog)) options["adbc.arpemsbackup.restore_log"] = restoreLog!;
         return options;
     }
 

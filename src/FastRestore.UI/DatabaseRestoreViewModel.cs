@@ -57,7 +57,7 @@ public sealed class BackupFileItem
     /// <summary>The files of a point, full first, then those of the differential not already listed.</summary>
     public static IEnumerable<BackupFileItem> Of(RestorePoint point)
     {
-        bool differential = point.Kind == RestorePointKind.Differential;
+        bool differential = point.DifferentialFiles.Count > 0;
         IReadOnlyList<string> full = point.FullFiles;
         for (int i = 0; i < full.Count; i++)
         {
@@ -66,10 +66,16 @@ public sealed class BackupFileItem
             yield return new BackupFileItem(full[i], kind, SizeOf(point, full[i]));
         }
 
-        if (!differential) yield break;
         List<string> own = point.DifferentialFiles.Where(f => !full.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
-        for (int i = 0; i < own.Count; i++)
-            yield return new BackupFileItem(own[i], own.Count > 1 ? $"differential · part {i + 1} of {own.Count}" : "differential", SizeOf(point, own[i]));
+        if (differential)
+        {
+            for (int i = 0; i < own.Count; i++)
+                yield return new BackupFileItem(own[i], own.Count > 1 ? $"differential · part {i + 1} of {own.Count}" : "differential", SizeOf(point, own[i]));
+        }
+
+        // Log backups applied: their files, in the order they are applied (those not listed above).
+        foreach (string file in point.LogFiles.Where(f => !full.Contains(f, StringComparer.OrdinalIgnoreCase) && !own.Contains(f, StringComparer.OrdinalIgnoreCase)))
+            yield return new BackupFileItem(file, "log", SizeOf(point, file));
     }
 
     private static long? SizeOf(RestorePoint point, string file) => point.FileSizes.TryGetValue(file, out long size) ? size : null;
@@ -152,6 +158,8 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
     {
         _backend = backend;
         _node = node;
+        Picker.Reload = ReloadPointsAsync;
+        Picker.SetLogSupport(backend.FastTransfer?.AppliesLog != false, LogSupport.Note);
         TablesView = CollectionViewSource.GetDefaultView(Tables);
         TablesView.Filter = o => o is TableItem t && Matches(t);
 
@@ -333,7 +341,9 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
             if (!completed || read is null) return;
             _fileSets = read;
             RaiseNavigation();
-            FilesProblems =read.Problems.Count > 0 ? string.Join(Environment.NewLine, read.Problems) : null;
+            List<string> notes = read.Problems.ToList();
+            if (read.LogBackupsNote is string logs && !Picker.ApplyLogs) notes.Add(logs);
+            FilesProblems = notes.Count > 0 ? string.Join(Environment.NewLine, notes) : null;
             BackupDatabases.Clear();
             foreach (string database in read.Databases) BackupDatabases.Add(database);
             Raise(nameof(ShowBackupDatabases));
@@ -354,7 +364,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         Raise(nameof(Title));
         Raise(nameof(Source));
         Raise(nameof(DatabaseName));
-        Picker.Load(RestorePointPlanner.Plan(_fileSets.Sets, _fileSets.Families, _backend.FileState, chosen, null), "the files");
+        Picker.Load(RestorePointPlanner.Plan(_fileSets.Sets, _fileSets.Families, _backend.FileState, chosen, null, withLogs: Picker.ApplyLogs), "the files");
         Step = DatabaseStep.RestorePoint;
     }
 
@@ -389,7 +399,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     // ---- Header card ----
 
-    public string BackupBadge => Point is null ? string.Empty : Point.Kind == RestorePointKind.Differential ? "Differential backup (with its full)" : Point.Set.IsCopyOnly ? "Full backup · copy-only" : "Full backup";
+    public string BackupBadge => Point is null ? string.Empty : Point.Kind switch
+    {
+        RestorePointKind.Log => $"Log backup ({Point.LogCount} applied to the {(Point.Base?.Kind == RestorePointKind.Differential ? "differential" : "full")} of {Point.Base?.FinishDate.ToString("g", CultureInfo.CurrentCulture)})",
+        RestorePointKind.Differential => "Differential backup (with its full)",
+        _ => Point.Set.IsCopyOnly ? "Full backup · copy-only" : "Full backup",
+    };
 
     /// <summary>The backup files read (full, then differential), in the panel of the header card.</summary>
     public ObservableCollection<BackupFileItem> BackupFiles { get; } = new();
@@ -402,7 +417,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
 
     public string BackupVersion => Point?.Set.SoftwareVersion is string v ? SqlServerVersions.Describe(v) : string.Empty;
 
-    public string BackupType => Point is null ? string.Empty : Point.Kind == RestorePointKind.Differential ? "Differential" : "Full";
+    public string BackupType => Point is null ? string.Empty : Point.Kind == RestorePointKind.Log ? "Log" : Point.Kind == RestorePointKind.Differential ? "Differential" : "Full";
 
     /// <summary>The size of the full, plus the size of the differential for a differential point.</summary>
     public string BackupSize
@@ -411,9 +426,12 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         {
             if (Point is null) return string.Empty;
             string Size(BackupSetRecord? set) => set?.CompressedSize is long size ? Sizes.Bytes(size) : "?";
-            return Point.Kind == RestorePointKind.Differential
-                ? $"{Size(Point.BaseFull)} (full) + {Size(Point.Set)} (diff)"
-                : Size(Point.Set);
+            string Of(RestorePoint point) => point.Kind == RestorePointKind.Differential
+                ? $"{Size(point.BaseFull)} (full) + {Size(point.Set)} (diff)"
+                : Size(point.Set);
+            if (Point.Kind != RestorePointKind.Log) return Of(Point);
+            long logs = Point.LogSets.Sum(l => l.CompressedSize ?? 0);
+            return (Point.Base is null ? "?" : Of(Point.Base)) + $" + {Sizes.Bytes(logs)} ({Point.LogCount} log)";
         }
     }
 
@@ -628,7 +646,25 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         }
 
         Step = DatabaseStep.RestorePoint;
-        await RunBusyAsync("Reading the backup history and checking the files...", async (ct, _) => Picker.Load(await _backend.LoadRestorePointsAsync(ct)));
+        await RunBusyAsync("Reading the backup history and checking the files...", async (ct, _) => Picker.Load(await _backend.LoadRestorePointsAsync(Picker.ApplyLogs, ct)));
+    }
+
+    /// <summary>"Apply log backups" ticked or not: the points are read again, with or without the log backups.</summary>
+    private async Task ReloadPointsAsync(bool withLogs)
+    {
+        Error = null;
+        if (FromFiles)
+        {
+            if (_fileSets is not null && SelectedBackupDatabase is string chosen)
+                Picker.Load(RestorePointPlanner.Plan(_fileSets.Sets, _fileSets.Families, _backend.FileState, chosen, null, withLogs: withLogs), "the files");
+        }
+        else
+        {
+            await RunBusyAsync(withLogs ? "Reading the log backups and checking their files..." : "Reading the backup history and checking the files...",
+                async (ct, _) => Picker.Load(await _backend.LoadRestorePointsAsync(withLogs, ct)));
+        }
+
+        RaiseNavigation();
     }
 
     public void Shutdown()
@@ -709,21 +745,21 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
         RaisePicked();
         bool completed = await RunBusyAsync("Reading the tables of the backup (its first read indexes it: up to minutes for a large compressed one)...", async (ct, progress) =>
         {
-            foreach (DatabaseFileRecord file in await _backend.BackupFilesAsync(point.Set, ct)) DatabaseFiles.Add(new DatabaseFileItem(file));
+            foreach (DatabaseFileRecord file in await _backend.BackupFilesAsync(point.Base?.Set ?? point.Set, ct)) DatabaseFiles.Add(new DatabaseFileItem(file));
 
             TablesResult result = await _backend.ListBackupTablesAsync(point, progress, ct);
             _tables = result;
             _loadedPoint = point;
             if (!result.Ok)
             {
-                Error = "The tables of the backup could not be read: " + result.Error;
+                Error = result.LogNotApplied ? result.Error : "The tables of the backup could not be read: " + result.Error + LogSupport.Hint(result.Error, point);
                 NeedsOptions = result.NeedsNewerDriver;
                 return;
             }
 
             TablesWarning = result.Warning;
 
-            VersionProblem = VersionCheck.Problem(result.BackupFinishDate, point);
+            VersionProblem = VersionCheck.Problem(result.BackupFinishDate, point, result.LogAppliedLsn);
             Raise(nameof(VersionProblem));
             if (VersionProblem is not null) Error = VersionProblem;
 
@@ -993,6 +1029,7 @@ public sealed class DatabaseRestoreViewModel : ObservableObject
                 // The degree of the row: 1 (method None) below 500 MB of data by default, -4 up to 10 GB, -3 above.
                 Degree = target.Degree,
                 BulkBatchSize = target.BatchSize,
+                KeepLogOut = _tables?.LogKeptOut == true,
             };
             int exitCode = await _backend.RunFastTransferAsync(FastTransferCommand.Arguments(request), run.LogFile, run.Append, ct);
             if (exitCode != 0) throw new InvalidOperationException($"FastTransfer failed (exit code {exitCode}).");

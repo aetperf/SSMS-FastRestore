@@ -283,7 +283,7 @@ internal static partial class Program
     /// <summary>A restore of an earlier take: dropped only if FastRestore created it (TableDdl.DropCreated).</summary>
     private static async Task DropEarlierDemoTables(IRestoreBackend backend, IEnumerable<string> tables)
     {
-        IReadOnlyList<RestorePoint> points = await backend.LoadRestorePointsAsync(default);
+        IReadOnlyList<RestorePoint> points = await backend.LoadRestorePointsAsync(false, default);
         RestorePoint last = points.Where(p => p.IsRestorable).OrderByDescending(p => p.FinishDate).First();
         foreach (string table in tables)
         {

@@ -24,7 +24,7 @@ internal sealed class FakeBackend : IRestoreBackend
     public FastTransferInstallation? FastTransfer { get; } = FastTransferInstallation.Inspect(
         @"C:\FT\FastTransfer.exe", null,
         p => p.StartsWith(@"C:\FT\", StringComparison.OrdinalIgnoreCase),
-        _ => new Version(1, 1, 0));
+        _ => new Version(1, 1, 5));
 
     public RestoreTarget Source { get; private set; } = new(@"localhost\SS2025", "SalesDb");
 
@@ -95,7 +95,7 @@ internal sealed class FakeBackend : IRestoreBackend
 
     public Task<string?> GetRemoteWarningAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 
-    public Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(bool withLogs, CancellationToken cancellationToken)
     {
         var sets = new List<BackupSetRecord>();
         var families = new List<MediaFamilyRecord>();
@@ -106,7 +106,9 @@ internal sealed class FakeBackend : IRestoreBackend
             {
                 DatabaseName = "SalesDb", SetId = ++id, BackupSetUuid = Guid.NewGuid(), DatabaseGuid = Db, Type = type, FinishDate = finish,
                 StartDate = finish.AddMinutes(-7), Position = 1, MediaSetId = id, DifferentialBaseGuid = baseFull?.BackupSetUuid,
-                CompressedSize = type == 'I' ? 3_100_000_000 : 55_200_000_000, BackupSize = type == 'I' ? 3_400_000_000 : 61_000_000_000, ServerName = @"SQL2019\PROD", SoftwareVersion = "15.0.4430",
+                CompressedSize = type == 'L' ? 42_000_000 : type == 'I' ? 3_100_000_000 : 55_200_000_000, BackupSize = type == 'I' ? 3_400_000_000 : 61_000_000_000, ServerName = @"SQL2019\PROD", SoftwareVersion = "15.0.4430",
+                // LSNs follow the time: a backup ends where the log has got to, a log backup starts where the one before ended
+                LastLsn = Lsn(finish),
             };
             sets.Add(set);
             families.Add(new MediaFamilyRecord { MediaSetId = id, FamilySequenceNumber = 1, DeviceType = 2, PhysicalDeviceName = file });
@@ -118,9 +120,26 @@ internal sealed class FakeBackend : IRestoreBackend
         Add('I', day.AddDays(1).AddHours(2), @"D:\Backups\SalesDb_DIFF_1.bak", full);
         Add('I', day.AddDays(2).AddHours(2), @"D:\Backups\SalesDb_DIFF_2.bak", full);
         Add('I', day.AddDays(2).AddHours(14), @"D:\Backups\SalesDb_DIFF_3.bak", full);
-        IReadOnlyList<RestorePoint> points = RestorePointPlanner.Plan(sets, families, p => p.EndsWith("DIFF_3.bak") ? BackupFileState.Missing : new BackupFileState(true, null, p.EndsWith("FULL.bak") ? 55_200_000_000 : 3_100_000_000), "SalesDb", Db);
+
+        // A log backup every 30 minutes from the full backup on, in another folder; one of them is lost (the chain breaks
+        // until the next differential backup).
+        DateTime previous = day.AddHours(2).AddMinutes(-7);
+        DateTime lost = day.AddDays(1).AddHours(17);
+        for (DateTime t = day.AddHours(2).AddMinutes(30); t <= DateTime.Today.AddHours(20); t = t.AddMinutes(30))
+        {
+            BackupSetRecord log = Add('L', t, $@"D:\Backups\LOG\SalesDb_LOG_{t:yyyyMMdd_HHmm}.trn");
+            log.FirstLsn = Lsn(previous);
+            log.StartDate = t.AddSeconds(-4);
+            previous = t;
+        }
+
+        IReadOnlyList<RestorePoint> points = RestorePointPlanner.Plan(sets, families,
+            p => p.EndsWith("DIFF_3.bak") || p.EndsWith($"LOG_{lost:yyyyMMdd_HHmm}.trn") ? BackupFileState.Missing : new BackupFileState(true, null, p.EndsWith("FULL.bak") ? 55_200_000_000 : p.EndsWith(".trn") ? 42_000_000 : 3_100_000_000),
+            "SalesDb", Db, withLogs: withLogs);
         return Task.FromResult(points);
     }
+
+    private static decimal Lsn(DateTime time) => 1000m * 1_000_000_000_000_000m + (decimal)(long)(time - DateTime.Today.AddDays(-10)).TotalSeconds * 100_000m + 1;
 
     public Task<bool> ObjectExistsAsync(RestoreTarget target, string schema, string name, CancellationToken cancellationToken) =>
         Task.FromResult(_restored.Any(r => r.Database == target.Database && r.Schema == schema && r.Name == name));

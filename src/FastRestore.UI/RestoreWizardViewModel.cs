@@ -36,10 +36,20 @@ public sealed class PointItem
 
     public string Time => Point.FinishDate.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
-    public string Kind => Point.Kind == RestorePointKind.Differential ? "Differential" : Point.Set.IsCopyOnly ? "Full (copy-only)" : "Full";
+    public string Kind => Point.Kind switch
+    {
+        RestorePointKind.Log => "Log",
+        RestorePointKind.Differential => "Differential",
+        _ => Point.Set.IsCopyOnly ? "Full (copy-only)" : "Full",
+    };
 
-    /// <summary>● differential, ■ full.</summary>
-    public string Symbol => Point.Kind == RestorePointKind.Differential ? "●" : "■";
+    /// <summary>● differential, ■ full, ▲ log.</summary>
+    public string Symbol => Point.Kind switch
+    {
+        RestorePointKind.Log => "▲",
+        RestorePointKind.Differential => "●",
+        _ => "■",
+    };
 
     public bool IsRestorable => Point.IsRestorable;
 
@@ -48,6 +58,22 @@ public sealed class PointItem
     public string Size => Point.Set.CompressedSize is long bytes ? $"{bytes / 1024d / 1024d:N0} MB" : string.Empty;
 
     public string Files => string.Join(Environment.NewLine, Point.Files);
+}
+
+public static class LogSupport
+{
+    /// <summary>Why "Apply log backups" cannot be ticked with an older FastTransfer.</summary>
+    public static string Note =>
+        $"Applying log backups needs FastTransfer {FastRestore.Core.FastTransfer.FastTransferInstallation.ApplyLogVersion} or later (ArpeMSBackup driver 0.8.1 or later).";
+
+    /// <summary>
+    /// What to do in FastRestore about a refusal of the driver when the log is applied; empty for any other error. The
+    /// driver says what it cannot read as of the end of the log (a transaction still open there), in its own terms.
+    /// </summary>
+    public static string Hint(string? error, RestorePoint point) =>
+        point.Kind == RestorePointKind.Log && error is not null && error.IndexOf("still open where the log read ends", StringComparison.Ordinal) >= 0
+            ? " In FastRestore: choose a later log backup (the one that holds the end of this transaction), or a full or differential backup."
+            : string.Empty;
 }
 
 /// <summary>A column of the restored table, in the summary.</summary>
@@ -115,6 +141,8 @@ public sealed class RestoreWizardViewModel : ObservableObject
         _node = node;
         _targetSchema = node.Schema ?? "dbo";
         Target = new TargetSelectorViewModel(backend, _lifetime.Token);
+        Picker.Reload = ReloadPointsAsync;
+        Picker.SetLogSupport(backend.FastTransfer?.AppliesLog != false, LogSupport.Note);
         Target.Changed += (_, _) => UpdateTargetName();
         Target.PropertyChanged += (_, e) =>
         {
@@ -380,8 +408,19 @@ public sealed class RestoreWizardViewModel : ObservableObject
         Step = WizardStep.RestorePoint;
         await RunBusyAsync("Reading the backup history and checking the files...", async (ct, _) =>
         {
-            Picker.Load(await _backend.LoadRestorePointsAsync(ct));
+            Picker.Load(await _backend.LoadRestorePointsAsync(Picker.ApplyLogs, ct));
         });
+    }
+
+    /// <summary>"Apply log backups" ticked or not: the history is read again, with or without the log backups.</summary>
+    private async Task ReloadPointsAsync(bool withLogs)
+    {
+        Error = null;
+        await RunBusyAsync(withLogs ? "Reading the log backups and checking their files..." : "Reading the backup history and checking the files...", async (ct, _) =>
+        {
+            Picker.Load(await _backend.LoadRestorePointsAsync(withLogs, ct));
+        });
+        RaiseNavigation();
     }
 
     /// <summary>The window is closing: stop what runs.</summary>
@@ -548,7 +587,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
             Schema = schema;
             if (!schema.Ok)
             {
-                Error = "The backup could not be read: " + schema.Error;
+                Error = schema.LogNotApplied ? schema.Error : "The backup could not be read: " + schema.Error + LogSupport.Hint(schema.Error, point.Point);
                 return;
             }
 
@@ -599,6 +638,7 @@ public sealed class RestoreWizardViewModel : ObservableObject
         LicensePath = _backend.FastTransfer!.LicensePath!,
         ExpectedRows = _liveRows,
         BulkBatchSize = BulkBatch.Parse(BatchSizeText, out _),
+        KeepLogOut = Schema?.LogKeptOut == true,
     };
 
     private string SourceDescription(RestorePoint point) =>
@@ -748,9 +788,11 @@ public sealed class RestoreWizardViewModel : ObservableObject
             return;
         }
 
-        string? problem = VersionCheck.Problem(read, point);
+        string? problem = VersionCheck.Problem(read, point, Schema?.LogAppliedLsn);
         if (problem is not null) throw new InvalidOperationException(problem + " Nothing was done.");
-        Append($"Version read from the backup: {read}.");
+        Append(point.Kind == RestorePointKind.Log
+            ? $"Version read from the backup: {read}, with {point.LogCount} log backup(s) applied up to LSN {Schema?.LogAppliedLsn ?? "(not reported)"}."
+            : $"Version read from the backup: {read}.");
     }
     private void Append(string line)
     {

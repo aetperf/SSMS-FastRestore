@@ -64,6 +64,11 @@ internal static partial class Program
                 {
                     await FilesLive(files.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
                 }
+                // FASTRESTORE_LIVE_LOGS=<target database>: "Apply log backups" only, on a database with log backups (LogsLive.cs)
+                else if (Environment.GetEnvironmentVariable("FASTRESTORE_LIVE_LOGS") is string logsTarget && logsTarget.Length > 0)
+                {
+                    await LogsLive(logsTarget);
+                }
                 else
                 {
                     await DatabaseLive();

@@ -25,7 +25,9 @@ public interface IRestoreBackend
     /// <summary>A warning when SSMS does not run on the SQL Server machine; null otherwise.</summary>
     Task<string?> GetRemoteWarningAsync(CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken);
+    /// <param name="withLogs">Also the log backups of the database: one point at the end of each, the log backups that
+    /// follow a full or differential backup being applied to it ("Apply log backups").</param>
+    Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(bool withLogs, CancellationToken cancellationToken);
 
     // ---- Backup files the user picks (the Databases folder: FastRestore Tables from BackupSet...) ----
 

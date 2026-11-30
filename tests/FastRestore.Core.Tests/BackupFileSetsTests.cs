@@ -49,6 +49,63 @@ public class BackupFileSetsTests
     }
 
     [Fact]
+    public void Log_backups_among_the_files_are_told_and_left_out()
+    {
+        Assert.Null(BackupFileSets.From(Rows()).LogBackupsNote);
+
+        BackupSetRow Log(int media, string file) => new()
+        {
+            MediaSet = media, FamilyCount = 1, Files = file, Position = 1, Kind = "log", Usable = false, Complete = true,
+            BackupSetGuid = Guid.NewGuid().ToString(), FamilyGuid = Family, DatabaseName = "tpch", FinishDate = "2026-11-22 02:00:00",
+        };
+        BackupFileSets one = BackupFileSets.From(Rows().Concat(new[] { Log(4, @"C:\bak\db_1.trn") }));
+        Assert.StartsWith("1 log backup in these files is not used", one.LogBackupsNote);
+
+        BackupFileSets f = BackupFileSets.From(Rows().Concat(new[] { Log(4, @"C:\bak\db_1.trn"), Log(5, @"C:\bak\db_2.trn") }));
+        Assert.StartsWith("2 log backups in these files are not used", f.LogBackupsNote);
+        Assert.Equal(2, f.Problems.Count);
+
+        // The restore points are those of the full and the differential, with their files only.
+        var points = RestorePointPlanner.Plan(f.Sets, f.Families, _ => new BackupFileState(true, new DateTime(2026, 11, 23), 1000), "tpch", null);
+        Assert.Equal(2, points.Count);
+        Assert.True(points.All(p => p.IsRestorable), string.Join("; ", points.Select(p => p.Describe())));
+        Assert.DoesNotContain(points.SelectMany(p => p.Files), file => file.EndsWith(".trn"));
+
+        // Log backups alone: no database to restore from.
+        Assert.Empty(BackupFileSets.From(new[] { Log(1, @"C:\bak\db_1.trn") }).Databases);
+    }
+
+    [Theory]
+    [InlineData("44:3617:1", "44000000361700001")]
+    [InlineData("46:402:1", "46000000040200001")]
+    [InlineData("1000:4294967295:65535", "1000429496729565535")]
+    public void An_lsn_of_the_driver_is_the_number_of_msdb(string text, string expected) =>
+        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), BackupFileSets.Lsn(text));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0:0:0")]
+    [InlineData("0000003C:00014BDB:0001x")]
+    public void An_lsn_missing_or_unreadable_is_none(string? text) => Assert.Null(BackupFileSets.Lsn(text));
+
+    [Fact]
+    public void Log_backups_of_the_files_are_chained_by_their_lsns()
+    {
+        BackupSetRow[] rows =
+        {
+            new() { MediaSet = 1, FamilyCount = 1, Files = @"C:\bak\f.bak", Position = 1, Kind = "full", Usable = true, Complete = true, BackupSetGuid = FullGuid, FamilyGuid = Family, DatabaseName = "tpch", FinishDate = "2026-11-29 01:56:14", FirstLsn = "44:3617:1", LastLsn = "46:47:1" },
+            new() { MediaSet = 2, FamilyCount = 1, Files = @"C:\bak\l1.trn", Position = 1, Kind = "log", Complete = true, BackupSetGuid = Guid.NewGuid().ToString(), FamilyGuid = Family, DatabaseName = "tpch", FinishDate = "2026-11-29 01:57:00", FirstLsn = "44:3617:1", LastLsn = "46:402:1" },
+            new() { MediaSet = 3, FamilyCount = 1, Files = @"C:\bak\l2.trn", Position = 1, Kind = "log", Complete = true, BackupSetGuid = Guid.NewGuid().ToString(), FamilyGuid = Family, DatabaseName = "tpch", FinishDate = "2026-11-29 01:58:00", FirstLsn = "46:402:1", LastLsn = "46:1570:1" },
+        };
+        BackupFileSets f = BackupFileSets.From(rows);
+        var points = RestorePointPlanner.Plan(f.Sets, f.Families, _ => new BackupFileState(true, new DateTime(2026, 11, 30), 1000), "tpch", null, withLogs: true);
+        Assert.Equal(3, points.Count);
+        Assert.True(points.All(p => p.IsRestorable), string.Join("; ", points.Select(p => p.Describe())));
+        Assert.Equal(new[] { @"C:\bak\f.bak", @"C:\bak\l1.trn", @"C:\bak\l2.trn" }, points.Last().Files);
+    }
+
+    [Fact]
     public void The_planner_tells_the_restore_points_of_the_files()
     {
         BackupFileSets f = BackupFileSets.From(Rows());
