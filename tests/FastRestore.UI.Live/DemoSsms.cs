@@ -61,7 +61,7 @@ internal static partial class Program
     /// <param name="databaseName">The database (tpch_100 by default); <paramref name="tableName"/> the dbo table of the table video.</param>
     /// <returns>The screen point of the menu entry, where the click is shown.</returns>
     private static async Task<System.Drawing.PointF> ObjectExplorerIntroAsync(SsmsScene scene, System.Drawing.Rectangle region, string file, bool onDatabase = false,
-        string databaseName = DemoDatabase, string tableName = DemoSingleTable)
+        string databaseName = DemoDatabase, string tableName = DemoSingleTable, bool refreshFirst = false)
     {
         using var tree = new RemoteTreeView(scene.Tree);
         IntPtr server = tree.Roots().First();
@@ -76,10 +76,10 @@ internal static partial class Program
         Key(VkEscape);
         await Task.Delay(300);
 
-        // The database video shows the tables before and after: Object Explorer must not show those of an earlier take
-        // (dropped since, still in its cache). tpch_100 is refreshed first, off camera.
+        // The database video (and the one of the log backups) shows the tables before and after: Object Explorer must not
+        // show those of an earlier take (dropped since, still in its cache). The database is refreshed first, off camera.
         IntPtr earlierTables = tree.Find(database, t => t == "Tables");
-        if (onDatabase && earlierTables != IntPtr.Zero)
+        if ((onDatabase || refreshFirst) && earlierTables != IntPtr.Zero)
         {
             tree.EnsureVisible(database);
             await Task.Delay(300);

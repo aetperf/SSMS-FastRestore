@@ -19,7 +19,9 @@ namespace FastRestore.UI.Smoke;
 /// before the mistake is chosen, and the table is restored as it was then into the schema restore. With SSMS 22
 /// running and its Object Explorer connected (sales in view under Databases), it starts there as the table video does:
 /// sales and Tables expanded, a right-click on dbo.orders, the FastRestore entry (real mouse input: do not touch the
-/// mouse); the window then opens where SSMS opens it. Without SSMS, the window alone is filmed.
+/// mouse); the window then opens where SSMS opens it. After the restore, back in SSMS: Tables refreshed (the restored
+/// table appears), Select Top 1000 Rows of it, then a query that counts the rows of both tables, side by side. Without
+/// SSMS, the window alone is filmed.
 /// </summary>
 internal static partial class Program
 {
@@ -47,6 +49,7 @@ internal static partial class Program
         model.ConfirmOverwrite = tables => throw new InvalidOperationException("No table should be overwritten: " + string.Join(", ", tables));
         RestorePointPickerViewModel picker = model.Picker;
         SsmsScene? scene = FindSsms();
+        System.Drawing.Rectangle logsRegion = default;
         if (scene is null)
         {
             window.Width = 1100;
@@ -64,7 +67,8 @@ internal static partial class Program
             System.Drawing.Rectangle region = System.Drawing.Rectangle.FromLTRB(
                 (int)scene.ExplorerPane.Left - 4, (int)Math.Min(scene.ExplorerPane.Top, top) - 4,
                 (int)Math.Max(left + width, scene.ExplorerPane.Right) + 4, (int)Math.Max(scene.ExplorerPane.Bottom, top + height) + 2);
-            await ObjectExplorerIntroAsync(scene, region, "logs-restore.gif", databaseName: LogsDatabase, tableName: LogsTable);
+            logsRegion = region;
+            await ObjectExplorerIntroAsync(scene, region, "logs-restore.gif", databaseName: LogsDatabase, tableName: LogsTable, refreshFirst: true);
             ClickMenuEntryShown();
             window.WindowStartupLocation = System.Windows.WindowStartupLocation.Manual;
             window.Left = left / scale;
@@ -114,12 +118,32 @@ internal static partial class Program
         await Until(() => model.Finished, "the table restore ends (logs)", 600);
         Check(model.Error is null, "the table restore succeeded: " + model.Error);
         Check(model.Log.Contains("log backup(s) applied up to LSN"), "the log says up to which LSN the log backups were applied");
-        await Task.Delay(5000);
-        StopRecording();
-        window.Close();
+        await Task.Delay(scene is null ? 5000 : 3000);
+        string restored = LogsTable + RestoreNaming.ExpandSuffix(RestoreNaming.DefaultSuffix, before.FinishDate);
+        if (scene is null)
+        {
+            StopRecording();
+            window.Close();
+        }
+        else
+        {
+            // Close, then back in SSMS.
+            await ClickButtonAsync(NextButton(window));
+            if (window.IsVisible) window.Close();
+            try
+            {
+                await LogsOutroAsync(scene, logsRegion, restored);
+            }
+            finally
+            {
+                StopRecording();
+            }
+
+            // The user name was filmed: no GIF.
+            if (_privacyFailed) System.IO.File.Delete(System.IO.Path.Combine(_output, "logs-restore.gif"));
+        }
 
         // The point of it: the restored table has the orders the live one lost.
-        string restored = LogsTable + RestoreNaming.ExpandSuffix(RestoreNaming.DefaultSuffix, before.FinishDate);
         long rows = await new DemoBackend(Backend(ObjectExplorerNode.FromNavigationContext(
             $"Server[@Name='{_server}']/Database[@Name='{LogsDatabase}']/Table[@Name='{restored}' and @Schema='{DemoSchema}']"))).LiveRowCountAsync(DemoSchema, restored, default) ?? 0;
         _log.Write($"{DemoSchema}.{restored}: {rows} rows; dbo.{LogsTable} now: {live} rows");
@@ -137,5 +161,78 @@ internal static partial class Program
         int mistake = logs.IndexOf(logs.OrderByDescending(p => p.Set.CompressedSize ?? 0).First());
         _log.Write($"The mistake is in the log backup of {logs[mistake].FinishDate:HH:mm:ss} ({logs[mistake].Set.CompressedSize} bytes), number {mistake + 1} of {logs.Count}");
         return mistake > 0 ? logs[mistake - 1] : null;
+    }
+
+    /// <summary>
+    /// After the restore, in SSMS: Tables of sales refreshed (the restored table appears), Select Top 1000 Rows of it,
+    /// then its query replaced by one that counts both tables (pasted: IntelliSense could change typed names), run.
+    /// </summary>
+    private static async Task LogsOutroAsync(SsmsScene scene, System.Drawing.Rectangle region, string restored)
+    {
+        Key(VkMenu);
+        SetForegroundWindow(scene.Main);
+        await Task.Delay(400);
+
+        using var tree = new RemoteTreeView(scene.Tree);
+        IntPtr server = tree.Roots().First();
+        IntPtr database = tree.Find(tree.Find(server, t => t == "Databases"), t => t == LogsDatabase);
+        IntPtr tables = tree.Find(database, t => t == "Tables");
+        RemoteTreeView.RECT top = tree.TextRect(database);
+        System.Drawing.RectangleF treeFocus = TreeFocus(scene, top.Top - top.Height * 6, top.Top + top.Height * 14);
+        _recorder.ZoomTo(treeFocus, maxZoom: 2.2, milliseconds: 1000);
+        await Task.Delay(1500);
+
+        // Refresh: the restored table appears in the list.
+        System.Windows.Automation.AutomationElement refresh = await RightClickAsync(scene, tree, tables, "Refresh");
+        await Task.Delay(700);
+        await ClickMenuItemAsync(refresh);
+        _recorder.ZoomTo(treeFocus, maxZoom: 2.2, milliseconds: 700);
+        IntPtr table = await WaitChildAsync(tree, tables, DemoSchema + "." + restored);
+        await Task.Delay(2500);
+
+        // Select Top 1000 Rows of the restored table: the query window, then its results.
+        System.Windows.Automation.AutomationElement select = await RightClickAsync(scene, tree, table, "Select Top 1000 Rows");
+        await Task.Delay(1000);
+        await ClickMenuItemAsync(select);
+        SetCursorPos(5, 5);
+        _recorder.ZoomTo(DocumentFocus(scene, region, 1.0), milliseconds: 1000);
+        await Task.Delay(5500);
+        CheckServerNodeHidden(scene, tree, "the query window");
+
+        // The rows of both tables, side by side: a click in the editor, all of it replaced, F5.
+        System.Drawing.RectangleF documents = DocumentFocus(scene, region, 1.0);
+        _recorder.ZoomTo(DocumentFocus(scene, region, 0.6), maxZoom: 2.2, milliseconds: 900);
+        await Task.Delay(1000);
+        await RealMoveAsync((int)(documents.Left + documents.Width * 0.45), (int)(documents.Top + documents.Height * 0.12));
+        await Task.Delay(300);
+        _recorder.Click();
+        MouseButton(LeftDown, LeftUp);
+        await Task.Delay(500);
+        _recorder.HidePointer();
+        SetCursorPos(5, 5);
+
+        // Short lines: the editor of SSMS may be zoomed in (161 % here), and the whole query must be in view.
+        string query = string.Join(Environment.NewLine,
+            "SELECT",
+            $" (SELECT COUNT(*) FROM dbo.{LogsTable})",
+            $"   AS {LogsTable}_now,",
+            " (SELECT COUNT(*)",
+            $"  FROM [{DemoSchema}].[{restored}])",
+            $"   AS {LogsTable}_restored;");
+        string? kept = System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : null;
+        System.Windows.Clipboard.SetText(query);
+        KeyWith(VkControl, 0x41); // Ctrl+A
+        await Task.Delay(900);
+        KeyWith(VkControl, 0x56); // Ctrl+V
+        await Task.Delay(300);
+        KeyWith(VkControl, VkHome); // the caret back at the start: the editor scrolls back to the left
+        if (kept is null) System.Windows.Clipboard.Clear();
+        else System.Windows.Clipboard.SetText(kept);
+        await Task.Delay(1800);
+        _recorder.ZoomTo(DocumentFocus(scene, region, 1.0), milliseconds: 700);
+        await Task.Delay(800);
+        Key(VkF5);
+        await Task.Delay(7000);
+        CheckServerNodeHidden(scene, tree, "the count");
     }
 }

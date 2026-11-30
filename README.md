@@ -53,7 +53,8 @@ transaction still open there for instance: choose a later log backup, or a full 
 a log backup (a time of your choice) is not offered.
 
 In the video, most of `dbo.orders` was deleted by mistake just after the log backup of 22:01: that log backup is
-chosen, and the table comes back as it was then, with its 251,050 orders.
+chosen, and the table comes back as it was then. Back in SSMS: the restored table in the refreshed list, its first
+rows, then both tables counted: 2,157 orders left in `dbo.orders`, 251,050 in the restored one.
 
 ![Restoring a table as of the end of a log backup](docs/images/logs-restore.gif)
 
