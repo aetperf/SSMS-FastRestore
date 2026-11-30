@@ -52,14 +52,14 @@
         </p>
         <div class="cards">
           <div class="card">
-            <h3>From a database</h3>
-            <p>Any tables found in the backup, several at once, dropped ones included: a set of tables, a whole schema.</p>
-            <span class="where">Right-click the database → <b>FastRestore Tables from Backups...</b></span>
-          </div>
-          <div class="card">
             <h3>From a table</h3>
             <p>That one table, for rows deleted or updated by mistake. A summary shows the DDL and the command first.</p>
             <span class="where">Right-click the table → <b>FastRestore Table from Backups...</b></span>
+          </div>
+          <div class="card">
+            <h3>From a database</h3>
+            <p>Any tables found in the backup, several at once, dropped ones included: a set of tables, a whole schema.</p>
+            <span class="where">Right-click the database → <b>FastRestore Tables from Backups...</b></span>
           </div>
           <div class="card">
             <h3>From backup files</h3>
@@ -87,6 +87,17 @@
     <section>
       <div class="wrap">
         <div class="demo">
+          <h3>One table</h3>
+          <p>
+            From a right-click on the table: the restore point, the restored table, a summary with the
+            <code>CREATE TABLE</code> and the FastTransfer command (<b>Copy as script</b> to run them yourself), then
+            the restore with its live log.
+          </p>
+          <img class="shot" src="images/table-restore.gif" width="1200" height="743" loading="lazy"
+               alt="dbo.supplier restored from the last differential backup">
+        </div>
+
+        <div class="demo">
           <h3>Several tables, or dropped tables</h3>
           <p>
             The grid lists the tables found in the backup with their rows and sizes; a table dropped since is listed
@@ -107,17 +118,6 @@
           </p>
           <img class="shot" src="images/backupset-restore.gif" width="1200" height="707" loading="lazy"
                alt="Tables restored from seven backup files picked in the Windows file dialog">
-        </div>
-
-        <div class="demo">
-          <h3>One table</h3>
-          <p>
-            From a right-click on the table: the restore point, the restored table, a summary with the
-            <code>CREATE TABLE</code> and the FastTransfer command (<b>Copy as script</b> to run them yourself), then
-            the restore with its live log.
-          </p>
-          <img class="shot" src="images/table-restore.gif" width="1200" height="743" loading="lazy"
-               alt="dbo.supplier restored from the last differential backup">
         </div>
       </div>
     </section>
