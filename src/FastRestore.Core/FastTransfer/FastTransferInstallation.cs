@@ -9,6 +9,18 @@ public sealed class FastTransferInstallation
 {
     public static readonly Version MinimumVersion = new(1, 1, 0);
 
+    /// <summary>
+    /// The first FastTransfer whose backup driver (ArpeMSBackup 0.8.0) knows <c>adbc.arpemsbackup.restore_log</c>; an older
+    /// driver refuses an option it does not know.
+    /// </summary>
+    public static readonly Version RestoreLogVersion = new(1, 1, 4);
+
+    /// <summary>
+    /// The first FastTransfer whose backup driver (ArpeMSBackup 0.8.1) applies log backups to the tables it reads
+    /// (<c>restore_log=true</c>); the driver 0.8.0 of FastTransfer 1.1.4 knows the option and refuses <c>true</c>.
+    /// </summary>
+    public static readonly Version ApplyLogVersion = new(1, 1, 5);
+
     public const string TrialUrl = "https://arpe.io/get-trial?product=FastTransfer";
 
     public const string DriverFileName = "arpemsbackup_adbc_driver.dll";
@@ -38,6 +50,19 @@ public sealed class FastTransferInstallation
     public string? Problem { get; }
 
     public bool IsUsable => Problem is null;
+
+    /// <summary>
+    /// Whether FastRestore tells the backup driver never to apply log backups to a table (<c>restore_log=false</c>): a
+    /// restore point is the end of a full or differential backup, and its files can hold log backups too (a file written
+    /// <c>WITH NOINIT</c>). Without the option, a driver that can apply the log will.
+    /// </summary>
+    public bool KeepsLogOut => Version is not null && Version >= RestoreLogVersion;
+
+    /// <summary>
+    /// Whether "Apply log backups" can be offered: only when asked, a table is then read as of the end of a log backup
+    /// (<c>restore_log=true</c>). Never the default: without it a point stays the end of a full or differential backup.
+    /// </summary>
+    public bool AppliesLog => Version is not null && Version >= ApplyLogVersion;
 
     /// <param name="executable">FastTransfer.exe, as configured.</param>
     /// <param name="licensePath">The license file, as configured; default <c>FastTransfer.lic</c> next to the executable.</param>

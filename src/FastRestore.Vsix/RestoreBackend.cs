@@ -250,17 +250,17 @@ internal sealed class RestoreBackend : IRestoreBackend
                "Backups on the server's local disks will not be found and their days will not show as restorable. For normal use, run SSMS on the SQL Server machine.";
     }
 
-    public async Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(bool withLogs, CancellationToken cancellationToken)
     {
         var parameters = new Dictionary<string, object?> { ["@database"] = _node.Database };
-        List<BackupSetRecord> sets = await Connection.QueryAsync(BackupHistoryQuery.Sets, parameters, BackupHistoryReader.ReadSet, "msdb", cancellationToken).ConfigureAwait(false);
-        List<MediaFamilyRecord> families = await Connection.QueryAsync(BackupHistoryQuery.Families, parameters, BackupHistoryReader.ReadFamily, "msdb", cancellationToken).ConfigureAwait(false);
+        List<BackupSetRecord> sets = await Connection.QueryAsync(withLogs ? BackupHistoryQuery.SetsWithLogs : BackupHistoryQuery.Sets, parameters, BackupHistoryReader.ReadSet, "msdb", cancellationToken).ConfigureAwait(false);
+        List<MediaFamilyRecord> families = await Connection.QueryAsync(withLogs ? BackupHistoryQuery.FamiliesWithLogs : BackupHistoryQuery.Families, parameters, BackupHistoryReader.ReadFamily, "msdb", cancellationToken).ConfigureAwait(false);
         var current = (await Connection.QueryAsync(BackupHistoryQuery.CurrentDatabase, parameters, BackupHistoryReader.ReadCurrentDatabase, "master", cancellationToken).ConfigureAwait(false))
             .FirstOrDefault();
 
         // File checks can be slow on a share: off the UI thread.
         IReadOnlyList<RestorePoint> points = await Task.Run(() =>
-            RestorePointPlanner.Plan(sets, families, FileStateOf, _node.Database!, current.Guid, current.Tde), cancellationToken).ConfigureAwait(false);
+            RestorePointPlanner.Plan(sets, families, FileStateOf, _node.Database!, current.Guid, current.Tde, withLogs), cancellationToken).ConfigureAwait(false);
         _log.Write($"{_node.Database}: {sets.Count} backup set(s) in msdb, {points.Count(p => p.IsRestorable)} restorable point(s).");
         return points;
     }
@@ -301,6 +301,21 @@ internal sealed class RestoreBackend : IRestoreBackend
             SourceDatabase, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The tables are read as FastTransfer will load them: without the log backups the files may hold.</summary>
+    private void AddKeepLogOut(List<string> engineArguments, RestorePoint point)
+    {
+        if (point.Kind == RestorePointKind.Log) engineArguments.AddRange(new[] { "--restore-log", "true" });
+        else if (FastTransfer!.KeepsLogOut) engineArguments.AddRange(new[] { "--restore-log", "false" });
+    }
+
+    /// <summary>
+    /// The files of a point for the engine: a directory and names, or full paths for a log point (its log backups are
+    /// seldom in the directory of the full backup).
+    /// </summary>
+    private static IEnumerable<string> FilesOf(RestorePoint point) => point.Kind == RestorePointKind.Log
+        ? new[] { "--paths", string.Join(";", point.Files) }
+        : new[] { "--dir", point.Directory!, "--files", string.Join(";", point.Files.Select(Path.GetFileName)) };
+
     public async Task<SchemaResult> ReadBackupSchemaAsync(RestorePoint point, string schema, string table, IProgress<IndexProgress>? progress, CancellationToken cancellationToken)
     {
         var arguments = new List<string>
@@ -308,11 +323,10 @@ internal sealed class RestoreBackend : IRestoreBackend
             "schema",
             "--driver", FastTransfer!.DriverPath!,
             "--license", FastTransfer.LicensePath!,
-            "--dir", point.Directory!,
-            "--files", string.Join(";", point.Files.Select(Path.GetFileName)),
-            "--schema", schema,
-            "--table", table,
         };
+        arguments.AddRange(FilesOf(point));
+        arguments.AddRange(new[] { "--schema", schema, "--table", table });
+        AddKeepLogOut(arguments, point);
         _log.Write($"Reading {schema}.{table} from {string.Join(", ", point.Files)}.");
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();
@@ -339,9 +353,9 @@ internal sealed class RestoreBackend : IRestoreBackend
             "tables",
             "--driver", driver,
             "--license", FastTransfer!.LicensePath!,
-            "--dir", point.Directory!,
-            "--files", string.Join(";", point.Files.Select(Path.GetFileName)),
         };
+        arguments.AddRange(FilesOf(point));
+        AddKeepLogOut(arguments, point);
         _log.Write($"Listing the tables of {string.Join(", ", point.Files)} with {driver}.");
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();

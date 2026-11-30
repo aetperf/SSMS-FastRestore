@@ -59,6 +59,14 @@ public sealed class BackupSetRecord
 
     public bool IsLog => Type == 'L';
 
+    /// <summary>
+    /// <c>first_lsn</c> and <c>last_lsn</c>, as msdb's decimal number (VLF, block on 10 digits, slot on 5). A log backup
+    /// holds the log from the first up to the last, and follows the one whose last LSN is its first. Null when unknown.
+    /// </summary>
+    public decimal? FirstLsn { get; set; }
+
+    public decimal? LastLsn { get; set; }
+
     public override string ToString() => $"{DatabaseName} {Type} {FinishDate:yyyy-MM-dd HH:mm:ss} pos {Position}";
 }
 
@@ -138,13 +146,21 @@ media_sets AS (
     FROM msdb.dbo.backupmediafamily AS mf
     WHERE mf.physical_device_name IN (SELECT physical_device_name FROM own_files))";
 
+    /// <summary>The same history with the log backups of the database (and what else their files hold).</summary>
+    public static string SetsWithLogs => Sets.Replace(OwnTypes, OwnTypesWithLogs);
+
+    public static string FamiliesWithLogs => Families.Replace(OwnTypes, OwnTypesWithLogs);
+
+    private const string OwnTypes = "bs.type IN ('D', 'I')";
+    private const string OwnTypesWithLogs = "bs.type IN ('D', 'I', 'L')";
+
     public const string Sets = MediaSets + @"
 SELECT bs.database_name, bs.backup_set_uuid, bs.database_guid, bs.type, bs.is_copy_only, bs.differential_base_guid,
        bs.backup_finish_date, bs.position, bs.media_set_id, bs.is_damaged,
        CASE WHEN bs.key_algorithm IS NULL THEN 0 ELSE 1 END AS is_encrypted, bs.compressed_backup_size, bs.backup_set_id,
        bs.backup_size, bs.server_name,
        CONCAT(bs.software_major_version, '.', bs.software_minor_version, '.', bs.software_build_version) AS software_version,
-       bs.backup_start_date
+       bs.backup_start_date, bs.first_lsn, bs.last_lsn
 FROM msdb.dbo.backupset AS bs
 WHERE bs.backup_finish_date IS NOT NULL AND bs.media_set_id IN (SELECT media_set_id FROM media_sets)
 ORDER BY bs.backup_set_id;";

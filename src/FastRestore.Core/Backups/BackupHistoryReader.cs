@@ -25,6 +25,8 @@ public static class BackupHistoryReader
         ServerName = r.FieldCount > 14 && !r.IsDBNull(14) ? r.GetString(14) : null,
         SoftwareVersion = r.FieldCount > 15 && !r.IsDBNull(15) ? r.GetString(15) : null,
         StartDate = r.FieldCount > 16 && !r.IsDBNull(16) ? r.GetDateTime(16) : null,
+        FirstLsn = r.FieldCount > 17 && !r.IsDBNull(17) ? Convert.ToDecimal(r.GetValue(17)) : null,
+        LastLsn = r.FieldCount > 18 && !r.IsDBNull(18) ? Convert.ToDecimal(r.GetValue(18)) : null,
     };
 
     public static DatabaseFileRecord ReadFile(IDataRecord r) => new()

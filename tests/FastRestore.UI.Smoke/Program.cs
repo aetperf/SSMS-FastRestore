@@ -46,10 +46,13 @@ internal static partial class Program
         {
             try
             {
-                await DriverScenario();
-                await DatabaseScenario();
-                await TableScenario();
-                await FilesScenario();
+                // A third argument runs one scenario only (a change to one screen is checked on that screen).
+                string only = args.Length > 2 ? args[2] : string.Empty;
+                if (only is "" or "driver") await DriverScenario();
+                if (only is "" or "database") await DatabaseScenario();
+                if (only is "" or "logs") await LogsScenario();
+                if (only is "" or "table") await TableScenario();
+                if (only is "" or "files") await FilesScenario();
             }
             catch (Exception ex)
             {
@@ -62,6 +65,70 @@ internal static partial class Program
             }
         };
         return app.Run();
+    }
+
+    /// <summary>"Apply log backups" on the screen of the calendar: the log backups on the time line, the end of one chosen.</summary>
+    private static async Task LogsScenario()
+    {
+        var node = ObjectExplorerNode.FromNavigationContext(@"Server[@Name='localhost\SS2025']/Database[@Name='SalesDb']");
+        var model = new DatabaseRestoreViewModel(new FakeBackend(), node);
+        var window = new DatabaseRestoreWindow(model);
+        Show(window);
+        RestorePointPickerViewModel picker = model.Picker;
+
+        await Until(() => !model.IsBusy && picker.SelectedPoint is not null, "a restore point is selected");
+        Check(picker.CanApplyLogs && !picker.ApplyLogs, "log backups can be applied, and are not unless asked");
+        Check(picker.TimelinePoints.Count > 0 && picker.TimelinePoints.All(p => p.Point.Kind != RestorePointKind.Log), "the time line shows the backups of the day, without log backups");
+        DateTime differentialDay = picker.SelectedDate!.Value;
+
+        picker.ApplyLogs = true;
+        await Until(() => !model.IsBusy && picker.Days.Count == 4, "the log backups are read: today has points too");
+        Check(picker.SelectedDate == differentialDay, "the day chosen is kept");
+        Check(picker.TimelinePoints.Any(p => p.Point.Kind == RestorePointKind.Log), "the log backups of the day are on the time line");
+        Check(picker.Days[DateTime.Today].Mark == DayMark.Log, "a day whose latest point is a log backup has its own mark");
+        Check(picker.PointsSummary.Contains("log"), "the summary counts the log backups: " + picker.PointsSummary);
+        await Snapshot(window, "logs-1-day");
+
+        // The chain: a log backup after a differential is applied to it; after a lost log backup, nothing until the next differential.
+        picker.SelectedDate = DateTime.Today.AddDays(-2);
+        List<PointItem> day = picker.TimelinePoints.ToList();
+        PointItem afterDiff = day.First(p => p.Point.Kind == RestorePointKind.Log && p.Point.FinishDate.Hour == 3 && p.Point.FinishDate.Minute == 0);
+        Check(afterDiff.IsRestorable && afterDiff.Point.Base?.Kind == RestorePointKind.Differential && afterDiff.Point.LogCount == 2, "02:30 and 03:00 are applied to the differential of 02:00: " + afterDiff.Status);
+        Check(afterDiff.Point.Files.Count == 4 && afterDiff.Point.Files[0].EndsWith("FULL.bak") && afterDiff.Point.Files[3].EndsWith("0300.trn"), "full, differential, then the log backups in order: " + afterDiff.Files);
+        PointItem lost = day.First(p => p.Point.FinishDate.Hour == 17 && p.Point.FinishDate.Minute == 0);
+        PointItem afterLost = day.First(p => p.Point.FinishDate.Hour == 18 && p.Point.FinishDate.Minute == 0);
+        Check(!lost.IsRestorable && lost.Point.Reason == NotRestorableReason.FileMissing, "the lost log backup says its file is missing: " + lost.Status);
+        Check(!afterLost.IsRestorable && afterLost.Point.Reason == NotRestorableReason.LogBackupNotRestorable, "the log backups after it cannot be applied: " + afterLost.Status);
+
+        picker.SelectedPoint = afterLost;
+        Check(picker.SelectedPoint != afterLost, "a log backup that cannot be applied cannot be chosen");
+        picker.SelectedPoint = afterDiff;
+        Check(picker.SelectedPoint == afterDiff && model.NextCommand.CanExecute(null), "the end of a log backup is chosen");
+        await Snapshot(window, "logs-2-chosen");
+
+        // Its restore: the files by their full paths, restore_log=true.
+        var request = new FastRestore.Core.FastTransfer.FastTransferRequest
+        {
+            Point = afterDiff.Point, SourceSchema = "dbo", SourceTable = "Orders", TargetServer = "srv", TargetDatabase = "db", TargetSchema = "dbo", TargetTable = "Orders_r", LicensePath = @"C:\ft.lic",
+        };
+        string command = string.Join(" ", FastRestore.Core.FastTransfer.FastTransferCommand.Arguments(request));
+        Check(command.Contains("adbc.arpemsbackup.restore_log=true") && command.Contains(@"D:\Backups\LOG\SalesDb_LOG_") && !command.Contains("--sourceserver"), "FastTransfer is asked to apply the log backups: " + command);
+
+        // What the driver refuses as of the end of a log backup is said in FastRestore's terms too.
+        const string open = "[ArpeMSBackup] catalog of D:\\b\\full.bak;D:\\b\\l1.trn: page (1:20) holds rows changed by a transaction that is still open where the log read ends (transaction 0000:00000553)";
+        Check(LogSupport.Hint(open, afterDiff.Point).Contains("choose a later log backup"), "a transaction still open at the end of the log: what to do is said");
+        Check(LogSupport.Hint("file not found", afterDiff.Point).Length == 0 && LogSupport.Hint(open, day.First(p => p.Point.Kind != RestorePointKind.Log).Point).Length == 0, "no hint for another error, nor for a full or differential point");
+
+        picker.ApplyLogs = false;
+        await Until(() => !model.IsBusy && picker.Days.Count == 3, "without the option, the log backups are gone");
+        Check(picker.SelectedPoint is not null && picker.SelectedPoint.Point.Kind != RestorePointKind.Log, "a full or differential point is chosen again");
+        window.Close();
+
+        // A FastTransfer too old to know the option: the box cannot be ticked, and says why.
+        var old = new DatabaseRestoreViewModel(new FakeBackend(), node);
+        old.Picker.SetLogSupport(false, LogSupport.Note);
+        old.Picker.ApplyLogs = true;
+        Check(!old.Picker.ApplyLogs && old.Picker.ApplyLogsNote is not null, "an older FastTransfer: log backups cannot be applied");
     }
 
     private static async Task DatabaseScenario()

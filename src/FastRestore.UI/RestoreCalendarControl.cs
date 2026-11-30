@@ -130,6 +130,8 @@ public sealed class RestoreCalendarControl : UserControl
         var cell = new Grid { Width = 32, Height = 28 };
         if (mark == DayMark.Differential) cell.Children.Add(new Ellipse { Width = 24, Height = 24, Fill = Restorable });
         if (mark == DayMark.Full) cell.Children.Add(new Rectangle { Width = 23, Height = 23, Fill = Restorable });
+        if (mark == DayMark.Log)
+            cell.Children.Add(new Polygon { Points = new PointCollection { new Point(16, 0), new Point(31, 26), new Point(1, 26) }, Fill = Restorable });
 
         var text = new TextBlock
         {
@@ -163,11 +165,23 @@ public sealed class RestoreCalendarControl : UserControl
         if (mark != DayMark.None)
         {
             frame.Cursor = System.Windows.Input.Cursors.Hand;
-            frame.ToolTip = string.Join(Environment.NewLine, restoreDay!.Points.Select(p => $"{p.FinishDate:HH:mm:ss}  {(p.Kind == RestorePointKind.Differential ? "differential" : "full")}  {(p.IsRestorable ? string.Empty : "(" + p.Describe() + ")")}"));
+            frame.ToolTip = DayToolTip(restoreDay!);
             frame.MouseLeftButtonUp += (_, _) => SelectedDate = date;
         }
 
         return frame;
+    }
+
+    /// <summary>The full and differential backups of the day, one per line; its log backups in one line (there can be hundreds).</summary>
+    private static string DayToolTip(RestoreDay day)
+    {
+        List<string> lines = day.Points.Where(p => p.Kind != RestorePointKind.Log)
+            .Select(p => $"{p.FinishDate:HH:mm:ss}  {(p.Kind == RestorePointKind.Differential ? "differential" : "full")}  {(p.IsRestorable ? string.Empty : "(" + p.Describe() + ")")}")
+            .ToList();
+        List<RestorePoint> logs = day.Points.Where(p => p.Kind == RestorePointKind.Log).ToList();
+        if (logs.Count > 0)
+            lines.Add($"{logs.Count} log backup(s), {logs.Count(p => p.IsRestorable)} restorable: {logs[0].FinishDate:HH:mm:ss} to {logs[logs.Count - 1].FinishDate:HH:mm:ss}");
+        return string.Join(Environment.NewLine, lines);
     }
 
     private static Brush Frozen(Color color)

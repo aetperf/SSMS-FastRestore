@@ -45,7 +45,7 @@ Les chemins UNC enregistrés dans `msdb` restent utilisables depuis un poste dis
 
 ### 1.3 Hors périmètre (v1)
 
-- Restauration à un instant précis via les sauvegardes de **journal** (le driver n'applique jamais les logs : la granularité est l'heure de fin d'un full ou d'un diff).
+- Restauration à un **instant quelconque** (`STOPAT`) : la granularité est la fin d'un full, d'un diff ou, avec *Apply log backups* (§ 4.6), d'une sauvegarde de **journal**. Un instant à l'intérieur d'un journal n'est pas proposé (le driver 0.8.1 n'a pas encore de `restore_point=asof:` pour les journaux). Les *changements* d'une table que le driver lit dans les journaux (`read_mode`) ne sont pas utilisés.
 - Sauvegardes vers **URL**, **bande**, ou **VDI** des outils tiers (Commvault, Veeam, NetBackup, Rubrik…) : affichées comme non lisibles.
 - Historique des autres réplicas d'un groupe de disponibilité : seul le `msdb` du serveur local est lu.
 - Authentification Entra ID.
@@ -183,7 +183,7 @@ Validé sur le msdb réel de l'instance de développement (test `MsdbIntegration
 | Point le plus récent du jour = **full** restaurable | **carré vert** |
 | Aucun point restaurable | rien (jour non sélectionnable) |
 
-- Sous le calendrier, une **frise horaire** de la journée sélectionnée montre tous ses points (● diff, ■ full, gris = non restaurable avec la raison en infobulle) ; le plus récent restaurable est présélectionné.
+- Sous le calendrier, une **frise horaire** de la journée sélectionnée montre tous ses points (● diff, ■ full, trait = journal quand *Apply log backups* est coché, § 4.6 ; gris = non restaurable avec la raison en infobulle) ; le plus récent restaurable est présélectionné. La liste détaillée du jour est à droite.
 - Le calendrier est un **contrôle maison** (`RestoreCalendarControl`, grille du mois dessinée en code) : le `Calendar` WPF ne se laisse pas adapter au thème sombre. Couleurs du thème SSMS, marqueur vert, jours non restaurables atténués et non cliquables, infobulle listant les points du jour, premier jour de la semaine et noms des jours selon la culture.
 - **Repli** prévu si besoin : une **frise chronologique** de tous les backups (zoom jour / semaine / mois), avec les mêmes symboles.
 
@@ -201,6 +201,47 @@ La première lecture d'un backup par le driver l'**indexe** (lecture complète d
 - Fenêtres WPF `Window` (et non `DialogWindow`, qui exige les services du shell VS) : non modales, propriétaire = fenêtre principale de SSMS.
 - Une erreur WPF sur le thread d'interface fait tomber SSMS. Garde-fous : `XamlBindingTests` (toute liaison bidirectionnelle par défaut déclare son `Mode`), `ThemeKeyTests` (chaque clé de thème existe dans `Microsoft.VisualStudio.Shell.15.0`), et le **test de fumée** `scripts/ui-smoke.ps1` : ouvre les deux assistants hors de SSMS avec un backend simulé, parcourt toutes les étapes (sélection, en-têtes, écrasement, parallélisme, échec d'une table), échoue sur toute exception et enregistre une capture de chaque étape en palette claire et sombre.
 
+### 4.6 Sauvegardes de journal : *Apply log backups*
+
+Demande du 2026-11-29 ; de bout en bout depuis **FastTransfer 1.1.5** (driver ArpeMSBackup 0.8.1, qui applique les journaux), le 2026-11-30. **Désactivé par défaut** : sans la case, rien ne change (points full et diff, `restore_log=false`, § 8.1), quel que soit le FastTransfer installé.
+
+**Écran du calendrier.** Sous le calendrier :
+
+- une **frise horaire** du jour sélectionné (`DayTimelineControl`, 0 h à 24 h, graduée par heure) : ■ full, ● diff, un **trait par sauvegarde de journal** (les heures des `.trn`) ; vert = restaurable, gris = non restaurable (raison en infobulle), point choisi en couleur d'accent avec son heure. Un clic choisit le point restaurable le plus proche ; la liste du jour, à droite, se place dessus ;
+- la case **Apply log backups**. Cochée, l'historique est relu avec les journaux : chaque sauvegarde de journal devient un point (▲ dans la liste, sur la frise, et **triangle vert** sur le calendrier quand le dernier point restaurable du jour est un journal). Le jour et le point choisis sont conservés quand ils existent encore. Avec un FastTransfer antérieur à 1.1.5 (`FastTransferInstallation.AppliesLog`), la case est grisée et dit pourquoi.
+
+**Historique.** `msdb.dbo.backupset` de type `L` de la base, avec `first_lsn` et `last_lsn` (lus aussi pour les full et diff) ; les fichiers des journaux entrent dans la requête des media sets, pour voir ce qu'ils contiennent d'autre. Fichiers choisis : `first_lsn` / `last_lsn` de `arpemsbackup.backup_sets` (`vlf:bloc:slot` en décimal, convertis au nombre de msdb : VLF, bloc sur 10 chiffres, slot sur 5).
+
+**Chaîne d'un point journal** (`RestorePointPlanner.LogPoints`). Pour chaque point full ou diff **restaurable**, du plus récent au plus ancien : le journal qui contient la fin de la base (`first_lsn` ≤ `last_lsn` de la base < `last_lsn` du journal), puis celui qui contient la fin du précédent, et ainsi de suite, dans la même lignée (`database_guid`). Un journal prend donc la base la plus récente qui mène à lui (la chaîne la plus courte) ; une base illisible laisse ses journaux à la précédente.
+
+| Journal | État |
+|---|---|
+| Atteint par une chaîne dont tous les fichiers sont présents | restaurable : « full (ou differential) backup of … + N log backup(s) » |
+| Son fichier manque, est réécrit, plus ancien que le backup… | non restaurable, même raison qu'un full |
+| Un journal de la chaîne avant lui est illisible | non restaurable (`LogBackupNotRestorable`, avec ce journal et sa raison) ; la chaîne reprend au diff ou full suivant |
+| Aucune chaîne ne mène à lui (trou de LSN, journal antérieur au plus ancien backup, LSN inconnus) | non restaurable (`LogChainBroken`) |
+| Ses fichiers contiennent une autre base, ou un full / diff plus récent que la base de la chaîne | non restaurable, comme pour un full (le driver lirait autre chose) |
+| Ses fichiers (ou ceux de sa base) contiennent un journal **plus récent** de la base (`BACKUP LOG` ajouté au même fichier, `NOINIT` par défaut) | non restaurable (`LaterLogBackupInSameFile`) : le driver applique tous les journaux de la base présents dans les fichiers, le plus récent le serait aussi. Seul le **dernier** journal d'un fichier est un point ; les journaux écrits chacun dans son fichier ne sont pas concernés |
+| Les chemins de la chaîne dépassent 24 000 caractères | non restaurable (`TooManyLogBackups`) : ils passent sur la ligne de commande (32 767 caractères sous Windows) |
+
+Les fichiers et tailles d'un point journal ne sont calculés qu'à la demande : les chaînes d'une journée partagent des centaines de fichiers.
+
+**Lecture.** Les fichiers d'un point journal sont donnés au driver par leurs **chemins complets** (`adbc.arpemsbackup.path` = liste séparée par `;`, sans `.file`) : les journaux sont rarement dans le répertoire du full (`LOG\` d'Ola Hallengren). La contrainte D6 (un seul répertoire) ne s'applique donc pas à eux. Le moteur reçoit `--paths` et `--restore-log true` ; FastTransfer reçoit `--sourceconnectstring "adbc.arpemsbackup.path=<chemins>;adbc.arpemsbackup.restore_log=true"`, et `--sourcedatabase` nomme les fichiers de la base (pour son log).
+
+**Driver.** ArpeMSBackup **0.8.1** (FastTransfer 1.1.5) rejoue le journal sur chaque page lue (`restore_log=true`, section 12 de `docs/specs/log-backups.md` du driver) : la table est celle de la fin du dernier journal donné, catalogue compris (table créée, tronquée, reconstruite ou modifiée après le full). Vérifié le 2026-11-30 sur `localhost\SS2025` : les 27 points journal restaurables de msdb lus par le moteur (25 lus, 2 refusés nommément), et un transfert FastTransfer 1.1.5 d'un point journal (table lue avec 199 lignes à la fin du 2ᵉ journal, 200 dans le full ; table tronquée vide).
+
+- Les journaux **antérieurs** à la base présents dans ses fichiers sont ignorés par le driver ; l'ordre des fichiers donnés est indifférent.
+- Le driver **refuse nommément** ce qu'il ne sait pas lire à la fin du journal, sans jamais donner une page à moitié rejouée : une transaction encore ouverte à la fin du dernier journal sur la table (ou un `CREATE` / `DROP` / `ALTER` ouvert : c'est alors la liste des tables qui échoue), une table chargée en masse en `BULK_LOGGED`, un journal chiffré sans certificat ou d'une base TDE, un journal manquant (« do not follow one another »). L'erreur du driver est affichée telle quelle ; pour une transaction ouverte, FastRestore ajoute quoi faire (*choose a later log backup…*, `LogSupport.Hint`). Selon le cas elle arrive à la lecture du schéma ou des tables (avant toute création) ou pendant le transfert d'une table (échec de cette table, § 8).
+- Un driver **antérieur** (0.8.0, FastTransfer 1.1.4) refuse `restore_log=true` quand des lignes sont demandées : le moteur exécute une requête `TOP 0` dès la lecture du schéma ou de la liste des tables et rend l'erreur `logNotApplied` avant toute création. Ce chemin ne sert plus qu'à une installation incohérente (exécutable 1.1.5 avec un driver plus ancien à côté), la case étant grisée avant 1.1.5.
+
+**Contrôle de ce qui a été lu** (`VersionCheck`, § 4.2). Pour un point journal, le driver rapporte dans le schéma d'une lecture :
+
+- `ARPEMSBACKUP:backup_finish_date` = la fin du **full ou diff de base** (et non du journal) : elle doit être celle de la base de la chaîne ;
+- `ARPEMSBACKUP:log_applied_lsn` (0.8.1, `vlf:bloc:slot` en hexadécimal, rendu par le moteur dans `logAppliedLsn`) = le LSN du dernier enregistrement de journal lu. Il doit appartenir au journal choisi : `first_lsn` ≤ LSN < `last_lsn` de msdb (`last_lsn` est l'enregistrement qui suit le dernier). Au-delà, des journaux plus récents ont été appliqués ; en deçà, le journal choisi ne l'a pas été. Dans les deux cas rien n'est restauré. Un driver qui ne le rapporte pas n'est pas contrôlé sur ce point.
+
+Le test d'intégration `Plans_the_log_backups_of_every_database_of_msdb` fait ce contrôle sur chaque point journal restaurable d'un msdb réel quand `FASTRESTORE_TEST_FASTTRANSFER` désigne un FastTransfer.exe 1.1.5 ou plus (moteur compilé).
+
+**Limites.** Pas d'instant à l'intérieur d'un journal (`restore_point=asof:` n'existe pas encore pour les journaux dans le driver). Le rejeu se fait sur un seul thread à l'ouverture, et le journal trié est gardé dans le répertoire d'index (`.msbaklog`) : les ouvertures suivantes des mêmes fichiers (chaque flux de FastTransfer) ne le relisent pas. Sans *Apply log backups*, la sauvegarde d'une base en *accelerated database recovery* montre encore les changements annulés que la base n'avait pas nettoyés (comme avant ; le driver les lit juste avec `restore_log=true` sur le full seul) : FastRestore ne le fait pas, le défaut reste sans journal.
 ---
 
 ## 5. Architecture
@@ -338,6 +379,11 @@ table vivante a une structure différente, l'assistant affiche le **diff des col
 - `--sourcedatabase` = liste explicite (full + bandes + diff + bandes).
 - `--license` toujours explicite ; répertoire de travail = un répertoire de l'extension (jamais celui de l'utilisateur).
 - Jamais `FASTTRANSFER_BACKUP_RESTORE_MODE=best_effort` (lirait une version plus ancienne sans le dire).
+- **Journaux jamais appliqués par défaut** (FastTransfer 1.1.4, driver ArpeMSBackup 0.8.0, et suivants) : le driver lit les sauvegardes de journal (`read_mode` = `changes`, `net_changes`, `deletes`), les applique à l'état d'une table sur demande depuis 0.8.1 (`restore_log=true`), et le fera un jour par défaut quand `adbc.arpemsbackup.restore_log` n'est pas fixé. Or les fichiers d'un point de restauration peuvent contenir des journaux (fichier écrit `WITH NOINIT`), et un point reste la fin d'un full ou d'un diff. FastRestore fixe donc `restore_log=false` :
+  - le moteur reçoit `--restore-log false` quand FastTransfer est en 1.1.4 ou plus ; si le driver refuse l'option qu'il ne connaît pas (driver antérieur à 0.8.0, qui n'applique de toute façon aucun journal), le moteur relit sans elle et le dit dans son résultat (`logKeptOut`) ;
+  - quand le driver a pris l'option, FastTransfer la reçoit aussi : il n'a ni paramètre ni variable d'environnement pour elle, la source passe alors par `--sourceconnectstring "adbc.arpemsbackup.path=<répertoire>;adbc.arpemsbackup.file=<fichiers>;adbc.arpemsbackup.restore_log=false"` à la place de `--sourceserver` (FastTransfer refuse les deux ensemble) ; `--sourcedatabase` reste, pour son log ;
+  - fichiers choisis (*FastRestore Tables from BackupSet...*) : les sets de journal que liste le driver ne donnent aucun point de restauration, et l'écran des fichiers dit combien sont laissés de côté ;
+  - point **journal** (*Apply log backups*, § 4.6, FastTransfer 1.1.5 ou plus) : `restore_log=true`, fichiers par chemins complets. C'est le seul cas où un journal est appliqué.
 - `--loadmode Truncate` n'est utilisé que sur une table **créée par l'extension dans la même exécution** : une table que l'extension n'a pas créée n'est jamais tronquée.
 
 ### 8.2 Séquence par table

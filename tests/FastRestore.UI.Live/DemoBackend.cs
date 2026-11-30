@@ -34,7 +34,7 @@ internal sealed class DemoBackend : IRestoreBackend
     public string LogDirectory => _inner.LogDirectory;
 
     public Task<string?> GetRemoteWarningAsync(CancellationToken cancellationToken) => _inner.GetRemoteWarningAsync(cancellationToken);
-    public Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(CancellationToken cancellationToken) => _inner.LoadRestorePointsAsync(cancellationToken);
+    public Task<IReadOnlyList<RestorePoint>> LoadRestorePointsAsync(bool withLogs, CancellationToken cancellationToken) => _inner.LoadRestorePointsAsync(withLogs, cancellationToken);
     public BackupFileBrowser FileBrowser => _inner.FileBrowser;
     public Task<SetsResult> ListBackupSetsAsync(IReadOnlyList<string> files, IProgress<IndexProgress>? progress, CancellationToken cancellationToken) =>
         _inner.ListBackupSetsAsync(files, progress, cancellationToken);
