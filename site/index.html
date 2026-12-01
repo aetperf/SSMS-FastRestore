@@ -158,9 +158,9 @@
           <ul class="checks">
             <li>A <b>new table</b>, never the live one: <code>&lt;schema&gt;.&lt;table&gt;&lt;suffix&gt;</code>, in the database you chose.</li>
             <li>The <b>columns</b> of the backup with their types and nullability, non-persisted computed columns included.</li>
-            <li>The <b>rows</b> as of the end of the full or differential backup chosen.</li>
+            <li>The <b>rows</b> as of the end of the backup chosen: full or differential, or a log backup if you tick <b>Apply log backups</b> (off by default).</li>
             <li>Optionally a clustered <b>columnstore</b> index, created before the load.</li>
-            <li class="no">Not restored: other indexes, constraints, triggers, permissions. Log backups are not applied.</li>
+            <li class="no">Not restored: other indexes, constraints, triggers, permissions.</li>
           </ul>
         </div>
         <div>

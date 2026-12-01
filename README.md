@@ -163,7 +163,7 @@ whole log.
   extended property `FastRestore.Source` (the backup it comes from), which is what allows it to be overwritten later.
 - The **columns of the backup**, with their types and nullability; the computed columns that are not persisted, with
   their definition read from the backup (so also for a dropped table).
-- The **rows** of the backup, as of the end of the full or differential backup chosen. Log backups are not applied,
+- The **rows** of the backup, as of the end of the full or differential backup chosen. By default log backups are not applied,
   even when the files hold some: with FastTransfer 1.1.4 or later, FastRestore tells the backup driver so
   (`adbc.arpemsbackup.restore_log=false`), and log backups among the files you pick are left out. With **Apply log
   backups** (FastTransfer 1.1.5 or later) and the end of a log backup chosen, the driver applies them
